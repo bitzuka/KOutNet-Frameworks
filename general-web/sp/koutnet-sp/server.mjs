@@ -15,8 +15,13 @@ const TASKS_API = 'http://127.0.0.1:3100';
 const TASKS_WEB = 'https://tasks.koutnet.pw';
 const BRIDGE_KEY_FILE = process.env.KOUTNET_SP_BRIDGE_KEY || '/var/lib/koutnet-tasks/sp-bridge.key';
 const SESSION_TTL = 30 * 24 * 3600 * 1000;
-const MAX_POST = 500;
-const MAX_IMAGE = 400 * 1024;
+const MAX_POST = 9000;
+const MAX_IMAGE = 300 * 1024;
+const MAX_GIF = 4 * 1024 * 1024;
+const MAX_VIDEO = 10 * 1024 * 1024;
+const MAX_POST_IMAGES = 6;
+const MAX_VIDEOS_PER_POST = 1;
+const POST_BODY_LIMIT = 16 * 1024 * 1024;
 const BG_PROXY_MAX = 5 * 1024 * 1024;
 const VIEW_TTL = 24 * 3600 * 1000;
 const VIEW_LIMIT = 5000;
@@ -183,6 +188,7 @@ const spProfileView = (p) => p ? {
   bio: p.bio || '',
   avatarUrl: abs(p.avatarUrl),
   bannerUrl: abs(p.bannerUrl),
+  pageBackgroundUrl: abs(p.pageBackgroundUrl),
   createdAt: p.createdAt || '',
   stats: p.stats || { solved: 0, applies: 0, comments: 0 },
   calendar: p.calendar || {},
@@ -237,19 +243,75 @@ async function notifyActivity(userId, at) {
   } catch (e) { console.error('Tasks activity sync failed:', e.message); }
 }
 
-const isPrivateIp = (value) => {
-  const ip = String(value).toLowerCase().replace(/^\[|\]$/g, '');
-  if (ip.startsWith('::ffff:')) return isPrivateIp(ip.slice(7));
-  if (ip === '::1' || ip === '::' || ip === '0.0.0.0') return true;
-  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
-  if (v4) {
-    const a = Number(v4[1]);
-    const b = Number(v4[2]);
-    return a === 0 || a === 10 || a === 127 || a >= 224 ||
-      (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+const ipv4Parts = (ip) => {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
+  if (!m) return null;
+  const p = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])];
+  return p.every((n) => n >= 0 && n <= 255) ? p : null;
+};
+const isPrivateIpv4 = (p) => {
+  const a = p[0]; const b = p[1];
+  return a === 0 || a === 10 || a === 127 || a >= 224 ||
+    (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+};
+const v4FromLow32 = (x) => [Number((x >> 24n) & 255n), Number((x >> 16n) & 255n), Number((x >> 8n) & 255n), Number(x & 255n)];
+const ipv6ToBigInt = (input) => {
+  let s = input.toLowerCase().trim();
+  const pct = s.indexOf('%'); if (pct !== -1) s = s.slice(0, pct);
+  if (!s) return null;
+  const lastColon = s.lastIndexOf(':');
+  const tail = lastColon >= 0 ? s.slice(lastColon + 1) : s;
+  if (tail.includes('.')) {
+    const parts = ipv4Parts(tail);
+    if (!parts) return null;
+    const hi = ((parts[0] << 8) | parts[1]).toString(16);
+    const lo = ((parts[2] << 8) | parts[3]).toString(16);
+    s = s.slice(0, lastColon + 1) + hi + ':' + lo;
   }
-  return ip.startsWith('fc') || ip.startsWith('fd') || ip.startsWith('fe80');
+  const halves = s.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 ? (halves[1] ? halves[1].split(':') : []) : null;
+  let groups;
+  if (right === null) {
+    groups = left;
+  } else {
+    const missing = 8 - left.length - right.length;
+    if (missing < 0) return null;
+    groups = [...left, ...new Array(missing).fill('0'), ...right];
+  }
+  if (groups.length !== 8) return null;
+  let n = 0n;
+  for (const g of groups) {
+    if (!/^[0-9a-f]{1,4}$/.test(g)) return null;
+    n = (n << 16n) | BigInt(parseInt(g, 16));
+  }
+  return n;
+};
+const isPrivateIp = (value) => {
+  let ip = String(value).toLowerCase().trim().replace(/^\[|\]$/g, '');
+  const pct = ip.indexOf('%'); if (pct !== -1) ip = ip.slice(0, pct);
+  if (!ip) return true;
+  const v4 = ipv4Parts(ip);
+  if (v4) return isPrivateIpv4(v4);
+  const n = ipv6ToBigInt(ip);
+  if (n === null) return true; // can't parse -> refuse (fail closed)
+  if (n === 0n || n === 1n) return true; // ::  /  ::1
+  const B32 = 0xffffffffn;
+  const high96 = n >> 32n;
+  const low32 = n & B32;
+  // IPv4-compatible ::a.b.c.d, IPv4-mapped ::ffff:a.b.c.d, IPv4-translated ::ffff:0:a.b.c.d
+  if (high96 === 0n || high96 === 0xffffn || high96 === 0xffff0000n) return true;
+  // embedded private IPv4 in any tail form -> blocked
+  if (isPrivateIpv4(v4FromLow32(low32))) return true;
+  // 6to4 2002::/16 embedded IPv4 (bits 16..48)
+  if (n >> 48n === 0x2002n && isPrivateIpv4(v4FromLow32((n >> 16n) & B32))) return true;
+  // IPv6 unique-local fc00::/7, link-local fe80::/10, site-local fec0::/10, multicast ff00::/8
+  if (n >> 121n === 0x7en) return true;
+  if (n >> 118n === 0x3fan || n >> 118n === 0x3fbn) return true;
+  if (n >> 120n === 0xffn) return true;
+  return false;
 };
 const validateProxyUrl = async (raw) => {
   let u;
@@ -270,21 +332,93 @@ const sessionUser = (req) => {
   return s ? { userId: s.userId } : null;
 };
 
-function parseImage(dataUrl) {
-  const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl ?? ''));
-  if (!m) return { error: 'Нужна картинка JPEG, PNG или WebP.' };
+function parseAttachment(dataUrl) {
+  const m = /^data:(image\/(?:jpeg|png|webp|gif)|video\/(?:mp4|webm));base64,([A-Za-z0-9+/=]+)$/i.exec(String(dataUrl ?? ''));
+  if (!m) return { error: 'Нужна картинка JPEG, PNG, WebP, GIF или видео MP4/WebM.' };
+  const kind = m[1].toLowerCase();
   let buf;
-  try { buf = Buffer.from(m[2], 'base64'); } catch { return { error: 'Битая картинка.' }; }
-  if (!buf.length || buf.length > MAX_IMAGE) {
-    return { error: 'Картинка слишком большая, максимум 400 КБ после сжатия.' };
-  }
+  try { buf = Buffer.from(m[2], 'base64'); } catch { return { error: 'Битый файл.' }; }
   let ext = '';
-  if (buf.length > 12 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) ext = 'jpg';
-  else if (buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) ext = 'png';
-  else if (buf.subarray(0, 4).toString('latin1') === 'RIFF' && buf.subarray(8, 12).toString('latin1') === 'WEBP') ext = 'webp';
-  if (!ext) return { error: 'Файл не похож на картинку.' };
-  return { buf, ext };
+  let type = 'image';
+  let limit = MAX_IMAGE;
+  if (kind === 'image/jpeg') {
+    if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) ext = 'jpg';
+  } else if (kind === 'image/png') {
+    if (buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) ext = 'png';
+  } else if (kind === 'image/webp') {
+    if (buf.length > 12 && buf.subarray(0, 4).toString('latin1') === 'RIFF' &&
+        buf.subarray(8, 12).toString('latin1') === 'WEBP') ext = 'webp';
+  } else if (kind === 'image/gif') {
+    const head = buf.subarray(0, 6).toString('latin1');
+    if (head === 'GIF87a' || head === 'GIF89a') { ext = 'gif'; type = 'gif'; limit = MAX_GIF; }
+  } else if (kind === 'video/mp4') {
+    if (buf.length > 12 && buf.subarray(4, 8).toString('latin1') === 'ftyp') { ext = 'mp4'; type = 'video'; limit = MAX_VIDEO; }
+  } else if (kind === 'video/webm') {
+    if (buf.length > 4 && buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) {
+      ext = 'webm'; type = 'video'; limit = MAX_VIDEO;
+    }
+  }
+  if (!ext) return { error: 'Файл не похож на заявленный формат.' };
+  if (!buf.length || buf.length > limit) {
+    return { error: type === 'video' ? 'Видео слишком большое, максимум 10 МБ.'
+      : type === 'gif' ? 'GIF слишком большой, максимум 4 МБ.'
+      : 'Картинка слишком большая, максимум 300 КБ после сжатия.' };
+  }
+  return { buf, ext, type };
 }
+
+// old posts have a single `image`; new ones keep `media` plus the old fields for compatibility
+const postImageNames = (post) => {
+  if (Array.isArray(post.media) && post.media.length) {
+    return post.media.map((x) => x && x.name).filter((x) => typeof x === 'string' && x);
+  }
+  if (Array.isArray(post.images) && post.images.length) {
+    return post.images.filter((x) => typeof x === 'string' && x);
+  }
+  return post.image ? [post.image] : [];
+};
+const removePostImages = (post) => {
+  for (const name of postImageNames(post)) {
+    try { unlinkSync(join(UPLOADS, name)); } catch (_) { /* already gone */ }
+  }
+};
+
+function resolveAttachments(raw, existing = []) {
+  const items = Array.isArray(raw) ? raw : [];
+  if (items.length > MAX_POST_IMAGES) return { error: 'Можно прикрепить не больше 6 файлов.' };
+  const known = new Map(existing.map((x) => [x.name, x]));
+  const out = [];
+  for (const item of items) {
+    const value = typeof item === 'string' ? item : (item && item.data) || '';
+    if (/^data:/i.test(value)) {
+      const parsed = parseAttachment(value);
+      if (parsed.error) return { error: parsed.error };
+      out.push({ buf: parsed.buf, ext: parsed.ext, type: parsed.type, name: '' });
+    } else {
+      const name = typeof item === 'string' ? item : String((item && item.name) || '');
+      const found = known.get(name);
+      if (!found) return { error: 'Файл не найден.' };
+      out.push({ ...found, buf: null });
+    }
+  }
+  if (out.filter((x) => x.type === 'video').length > MAX_VIDEOS_PER_POST) {
+    return { error: 'Можно прикрепить не больше одного видео.' };
+  }
+  return { items: out };
+}
+
+function writeAttachments(id, items) {
+  return items.map((item, i) => {
+    if (!item.buf) return { name: item.name, type: item.type || 'image' };
+    const name = id + '-' + i + '.' + item.ext;
+    writeFileSync(join(UPLOADS, name), item.buf);
+    return { name, type: item.type };
+  });
+}
+
+const rawAttachments = (b) => Array.isArray(b.media) && b.media.length
+  ? b.media
+  : (Array.isArray(b.images) && b.images.length ? b.images : (b.image ? [b.image] : []));
 
 createServer(async (req, res) => {
   try {
@@ -363,10 +497,10 @@ createServer(async (req, res) => {
       const userId = String(b.userId ?? '');
       if (!userId) return send(res, 400, { error: 'Нет userId' });
       const posts = readPosts();
-      const images = posts.filter((x) => x.userId === userId && x.image).map((x) => x.image);
+      const doomed = posts.filter((x) => x.userId === userId);
       const keptPosts = posts.filter((x) => x.userId !== userId);
       if (keptPosts.length !== posts.length) writePosts(keptPosts);
-      for (const img of images) { try { unlinkSync(join(UPLOADS, img)); } catch { /* gone */ } }
+      for (const post of doomed) removePostImages(post);
       const sessions = readSessions();
       const keptSessions = sessions.filter((x) => x.userId !== userId);
       if (keptSessions.length !== sessions.length) writeSessions(keptSessions);
@@ -443,10 +577,10 @@ createServer(async (req, res) => {
       return send(res, 200, spProfileView(r.data));
     }
 
-    const pim = p.match(/^\/api\/profile\/image\/(avatar|banner)$/);
+    const pim = p.match(/^\/api\/profile\/image\/(avatar|banner|pageBackground)$/);
     if (pim && (req.method === 'PUT' || req.method === 'DELETE')) {
       if (!me) return send(res, 401, { error: 'Нужно войти через Tasks.' });
-      const b = await readBody(req);
+      const b = await readBody(req, POST_BODY_LIMIT);
       if (b._over) return send(res, 413, { error: 'Файл слишком большой.' });
       const r = await bridgeRequest('/api/sp/image/' + pim[1], req.method, {
         userId: me.userId, data: b.data
@@ -469,7 +603,15 @@ createServer(async (req, res) => {
     }
 
     const postView = async (x, commentCount = 0, author = null, commentHighlight = null, viewer = me) => ({
-      id: x.id, text: x.text, image: x.image ? '/api/images/' + x.image : '',
+      id: x.id, text: x.text,
+      image: x.image ? '/api/images/' + x.image : '',
+      images: postImageNames(x).map((name) => '/api/images/' + name),
+      media: (Array.isArray(x.media) && x.media.length
+        ? x.media
+        : postImageNames(x).map((name) => ({ name, type: 'image' }))
+      ).map((m) => ({ name: m.name, type: m.type || 'image', url: '/api/images/' + m.name })),
+      editCount: Number(x.editCount) || 0,
+      updatedAt: x.updatedAt || '',
       createdAt: x.createdAt, author: author ?? await authorOf(x.userId),
       commentCount, commentHighlight,
       views: Number(x.views) || 0,
@@ -510,20 +652,26 @@ createServer(async (req, res) => {
       if (limited('post:' + me.userId, 1, 4000)) {
         return send(res, 429, { error: 'Не так быстро, подождите пару секунд.' });
       }
-      const b = await readBody(req);
+      const b = await readBody(req, POST_BODY_LIMIT);
       if (b._over) return send(res, 413, { error: 'Слишком большой запрос.' });
       const text = clean(b.text, MAX_POST);
-      if (!text) return send(res, 400, { error: 'Напишите что-нибудь, до 500 символов.' });
-      const id = randomUUID();
-      let image = '';
-      if (b.image) {
-        const img = parseImage(b.image);
-        if (img.error) return send(res, 400, { error: img.error });
-        const name = id + '.' + img.ext;
-        writeFileSync(join(UPLOADS, name), img.buf);
-        image = name;
+      const raw = rawAttachments(b);
+      if (raw.length > MAX_POST_IMAGES) {
+        return send(res, 400, { error: 'Можно прикрепить не больше 6 файлов.' });
       }
-      const post = { id, userId: me.userId, text, image, createdAt: new Date().toISOString() };
+      if (!text && !raw.length) {
+        return send(res, 400, { error: 'Напишите что-нибудь или прикрепите файл, до 9000 символов.' });
+      }
+      const resolved = resolveAttachments(raw);
+      if (resolved.error) return send(res, 400, { error: resolved.error });
+      const id = randomUUID();
+      const media = writeAttachments(id, resolved.items);
+      const images = media.map((x) => x.name);
+      const image = images[0] || '';
+      const post = {
+        id, userId: me.userId, text, image, images, media,
+        editCount: 0, updatedAt: '', createdAt: new Date().toISOString()
+      };
       const list = readPosts();
       list.push(post);
       writePosts(list);
@@ -560,12 +708,13 @@ createServer(async (req, res) => {
       return send(res, 200, out);
     }
 
-    // Tasks bridge: react, count a view or delete a post on behalf of a Tasks user.
-    const bp = p.match(/^\/api\/sp\/posts\/([^/]+)\/(react|view-bridge|delete-bridge)$/);
+    // Tasks bridge: react, count a view, edit or delete a post on behalf of a Tasks user.
+    const bp = p.match(/^\/api\/sp\/posts\/([^/]+)\/(react|view-bridge|edit-bridge|delete-bridge)$/);
     if (bp && req.method === 'POST' && isBridge(req)) {
       const postId = decodeURIComponent(bp[1]);
       const action = bp[2];
-      const b = await readBody(req);
+      const b = await readBody(req, action === 'edit-bridge' ? POST_BODY_LIMIT : 900000);
+      if (b._over) return send(res, 413, { error: 'Слишком большой запрос.' });
       const list = readPosts();
       const post = list.find((x) => x.id === postId);
       if (!post) return send(res, 404, { error: 'Пост не найден.' });
@@ -585,13 +734,86 @@ createServer(async (req, res) => {
         return send(res, 200, out);
       }
       const userId = String(b.userId ?? '');
-      if (post.userId !== userId) return send(res, 403, { error: 'Можно удалить только свой пост.' });
-      writePosts(list.filter((x) => x.id !== postId));
-      if (post.image) {
-        try { unlinkSync(join(UPLOADS, post.image)); } catch (_) { /* already gone */ }
+      if (!/^[A-Za-z0-9_-]{1,80}$/.test(userId)) return send(res, 400, { error: 'Некорректные данные.' });
+      if (post.userId !== userId) return send(res, 403, { error: 'Можно изменить только свой пост.' });
+      if (action === 'edit-bridge') {
+        const text = clean(b.text, MAX_POST);
+        const raw = rawAttachments(b);
+        if (!text && !raw.length) {
+          return send(res, 400, { error: 'Напишите что-нибудь или прикрепите файл, до 9000 символов.' });
+        }
+        const existing = Array.isArray(post.media) && post.media.length
+          ? post.media
+          : postImageNames(post).map((name) => ({ name, type: 'image' }));
+        const resolved = resolveAttachments(raw, existing);
+        if (resolved.error) return send(res, 400, { error: resolved.error });
+        const media = writeAttachments(post.id, resolved.items);
+        const images = media.map((x) => x.name);
+        const updated = {
+          ...post, text, image: images[0] || '', images, media,
+          editCount: (Number(post.editCount) || 0) + 1,
+          updatedAt: new Date().toISOString()
+        };
+        const i = list.findIndex((x) => x.id === postId);
+        list[i] = updated;
+        writePosts(list);
+        const kept = new Set(images);
+        for (const name of postImageNames(post)) {
+          if (!kept.has(name)) {
+            try { unlinkSync(join(UPLOADS, name)); } catch (_) { /* already gone */ }
+          }
+        }
+        await notifyActivity(userId, updated.updatedAt);
+        return send(res, 200, await postView(updated, 0, null, null, { userId }));
       }
+      writePosts(list.filter((x) => x.id !== postId));
+      removePostImages(post);
       await bridgeRequest('/api/sp/comments/by-post/' + encodeURIComponent(postId), 'DELETE', { userId });
       return send(res, 200, { ok: true });
+    }
+
+    // authors can edit their own post text and attachments; every edit is counted
+    const er = p.match(/^\/api\/posts\/([^/]+)\/edit$/);
+    if (er && (req.method === 'POST' || req.method === 'PUT')) {
+      if (!me) return send(res, 401, { error: 'Нужно войти через Tasks.' });
+      if (limited('edit:' + me.userId, 20, 60000)) {
+        return send(res, 429, { error: 'Не так быстро, подождите минуту.' });
+      }
+      const b = await readBody(req, POST_BODY_LIMIT);
+      if (b._over) return send(res, 413, { error: 'Слишком большой запрос.' });
+      const postId = decodeURIComponent(er[1]);
+      const list = readPosts();
+      const idx = list.findIndex((x) => x.id === postId);
+      if (idx < 0) return send(res, 404, { error: 'Пост не найден.' });
+      const post = list[idx];
+      if (post.userId !== me.userId) return send(res, 403, { error: 'Можно изменить только свой пост.' });
+      const text = clean(b.text, MAX_POST);
+      const raw = rawAttachments(b);
+      if (!text && !raw.length) {
+        return send(res, 400, { error: 'Напишите что-нибудь или прикрепите файл, до 9000 символов.' });
+      }
+      const existing = Array.isArray(post.media) && post.media.length
+        ? post.media
+        : postImageNames(post).map((name) => ({ name, type: 'image' }));
+      const resolved = resolveAttachments(raw, existing);
+      if (resolved.error) return send(res, 400, { error: resolved.error });
+      const media = writeAttachments(post.id, resolved.items);
+      const images = media.map((x) => x.name);
+      const updated = {
+        ...post, text, image: images[0] || '', images, media,
+        editCount: (Number(post.editCount) || 0) + 1,
+        updatedAt: new Date().toISOString()
+      };
+      list[idx] = updated;
+      writePosts(list);
+      const kept = new Set(images);
+      for (const name of postImageNames(post)) {
+        if (!kept.has(name)) {
+          try { unlinkSync(join(UPLOADS, name)); } catch (_) { /* already gone */ }
+        }
+      }
+      await notifyActivity(me.userId, updated.updatedAt);
+      return send(res, 200, await postView(updated));
     }
 
     // own posts can be removed from the profile; comments on them go away with the post
@@ -604,9 +826,7 @@ createServer(async (req, res) => {
       if (!post) return send(res, 404, { error: 'Пост не найден.' });
       if (post.userId !== me.userId) return send(res, 403, { error: 'Можно удалить только свой пост.' });
       writePosts(list.filter((x) => x.id !== postId));
-      if (post.image) {
-        try { unlinkSync(join(UPLOADS, post.image)); } catch (_) { /* already gone */ }
-      }
+      removePostImages(post);
       await bridgeRequest('/api/sp/comments/by-post/' + encodeURIComponent(postId), 'DELETE', {
         userId: me.userId
       });

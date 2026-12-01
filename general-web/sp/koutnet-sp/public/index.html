@@ -63,7 +63,11 @@
       } catch (_) { /* браузер запретил localStorage */ }
     })();
   </script>
-  <link rel="stylesheet" href="/styles.css?v=comments39">
+  <link rel="stylesheet" href="/vendor/photoswipe.css?v=photoswipe1">
+  <link rel="stylesheet" href="/vendor/cropper.min.css?v=cropper1">
+  <link rel="stylesheet" href="/kon-cropper.css?v=cropper1">
+  <link rel="stylesheet" href="/styles.css?v=profiletheme6">
+  <script type="module" src="/kon-viewer.js?v=profiletheme6"></script>
 </head>
 <body>
   <div class="wallpaper" aria-hidden="true"></div>
@@ -90,8 +94,8 @@
       <section class="col-main" id="feedPane">
         <form id="composer" class="panel">
           <label class="field">
-            <span>Новый пост <span class="muted small">до 500 символов</span></span>
-            <textarea id="postText" maxlength="500" rows="3" placeholder="представь что ты безумный ученый и напиши свой пост"></textarea>
+            <span>Новый пост <span class="muted small">до 9000 символов</span></span>
+            <textarea id="postText" maxlength="9000" rows="3" placeholder="блин,, а че я хотел то АААААА&#10;собакам точно нельзя верить потому что они издают LIE&#10;                 - bitzuka"></textarea>
           </label>
           <div class="md-toolbar" aria-label="Форматирование">
             <button type="button" data-md="bold" title="Жирный: **текст**">жирный</button>
@@ -104,15 +108,20 @@
           </div>
           <div class="composer-row">
             <label class="button-link file-label">
-              <span id="fileLabel">Прикрепить картинку</span>
-              <input type="file" id="postImage" accept="image/*" hidden>
+              <span id="fileLabel">Прикрепить файлы (до 6)</span>
+              <input type="file" id="postImage" accept="image/*,video/mp4,video/webm,.gif" multiple hidden>
             </label>
-            <button type="button" id="clearImage" class="hidden">Убрать картинку</button>
-            <span class="counter muted small" id="counter">0 / 500</span>
+            <button type="button" id="clearImage" class="hidden">Убрать файлы</button>
+            <button type="button" id="postPreviewToggle" aria-pressed="false">предпросмотр</button>
+            <span class="counter muted small" id="counter">0 / 9000</span>
             <button type="submit" id="postSubmit" class="btn-primary" disabled>Опубликовать</button>
-            <a class="md-help" href="/markdown-help-me.html">справка о KON markdown</a>
+            <div class="composer-links">
+              <a class="md-help" href="/markdown-help-me.html">справка о KON markdown</a>
+              <a class="md-help" href="/post-limits.html">ограничения постов (?)</a>
+            </div>
           </div>
-          <img id="imagePreview" class="preview hidden" alt="Предпросмотр">
+          <div id="imagePreview" class="preview-row"></div>
+          <div id="postPreview" class="post-preview hidden" aria-label="Предпросмотр поста"></div>
         </form>
         <div id="posts" class="feed"><p class="empty">Загрузка ленты…</p></div>
       </section>
@@ -146,6 +155,7 @@
       </div>
 
       <label class="check"><input type="checkbox" id="autoColors" checked> подстраивать цвета под фон</label>
+      <label class="check"><input type="checkbox" id="hideProfileBackgrounds"> отключать чужие фоновые изображения профиля</label>
 
       <div class="color-grid">
         <label>фон <input type="color" data-color="bg"></label>
@@ -172,7 +182,9 @@
   <script src="/vendor/markdown-it-container.min.js"></script>
   <script src="/vendor/highlight.min.js"></script>
   <script src="/vendor/purify.min.js"></script>
-  <script src="/icons.js?v=comments39"></script>
-  <script src="/app.js?v=comments39"></script>
+  <script src="/vendor/cropper.min.js?v=cropper1"></script>
+  <script src="/kon-cropper.js?v=cropper1"></script>
+  <script src="/icons.js?v=profiletheme6"></script>
+  <script src="/app.js?v=profiletheme6"></script>
 </body>
 </html>

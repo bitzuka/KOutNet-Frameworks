@@ -212,30 +212,30 @@
   function notify() {
     window.dispatchEvent(new CustomEvent('konlookchange'));
   }
-  function normalizeColors() {
+  function normalizeColors(manual = new Set()) {
     const html = document.documentElement;
     const cs = getComputedStyle(html);
     const lum = (key, fallback) => luminance(colorToRgb(cs.getPropertyValue('--' + key) || fallback));
     const bgLum = lum('bg', '#ffffff');
     let cardLum = lum('card', bgLum < 0.45 ? '#161b22' : '#f6f8fa');
-    if (Math.abs(bgLum - cardLum) > 0.3) {
+    if (!manual.has('card') && Math.abs(bgLum - cardLum) > 0.3) {
       html.style.setProperty('--card', bgLum < 0.45 ? '#161b22' : '#f6f8fa');
       cardLum = bgLum;
     }
     const surface = (bgLum + cardLum) / 2;
     const lightText = surface < 0.45;
-    if (lightText ? lum('fg', '#1f2328') < 0.65 : lum('fg', '#1f2328') > 0.35) {
+    if (!manual.has('fg') && (lightText ? lum('fg', '#1f2328') < 0.65 : lum('fg', '#1f2328') > 0.35)) {
       html.style.setProperty('--fg', lightText ? '#e6edf3' : '#1f2328');
     }
-    if (Math.abs(lum('muted', '#656d76') - surface) < 0.2) {
+    if (!manual.has('muted') && Math.abs(lum('muted', '#656d76') - surface) < 0.2) {
       html.style.setProperty('--muted', lightText ? '#8d96a0' : '#656d76');
     }
-    if (Math.abs(lum('border', '#d0d7de') - surface) < 0.06) {
+    if (!manual.has('border') && Math.abs(lum('border', '#d0d7de') - surface) < 0.06) {
       html.style.setProperty('--border', lightText ? '#30363d' : '#d0d7de');
     }
-    if (Math.abs(lum('accent', '#0969da') - surface) < 0.12) {
+    if (!manual.has('accent') && Math.abs(lum('accent', '#0969da') - surface) < 0.12) {
       html.style.setProperty('--accent', lightText ? '#4493f8' : '#0969da');
-      html.style.setProperty('--accent-fg', lightText ? '#0d1117' : '#ffffff');
+      if (!manual.has('accent-fg')) html.style.setProperty('--accent-fg', lightText ? '#0d1117' : '#ffffff');
     }
   }
 
@@ -257,6 +257,7 @@
     };
     html.classList.toggle('has-wallpaper', !!src);
     html.style.setProperty('--kon-bg-image', src ? 'url("' + String(src).replace(/"/g, '%22') + '")' : 'none');
+    const manualColors = new Set(Object.keys(look.colors || {}));
     let finalBg = '';
     if (src && look.auto !== false) {
       try {
@@ -264,7 +265,7 @@
         clearColors();
         finalBg = palette.bg;
         for (const [k, v] of Object.entries(palette)) {
-          if (!k.startsWith('_')) html.style.setProperty('--' + k, v);
+          if (!k.startsWith('_') && !manualColors.has(k)) html.style.setProperty('--' + k, v);
         }
       } catch (_) { /* оставляем цвета из head-скрипта */ }
     } else {
@@ -287,7 +288,7 @@
       shared.look = look;
       writeSharedLook(shared);
     }
-    normalizeColors();
+    normalizeColors(manualColors);
     fillPanel();
   }
 
@@ -457,7 +458,10 @@
   }
 
   lastShared = JSON.stringify(readSharedLook() || {});
-  window.KonLook = { apply: applyLook, open, close, setTheme, reset };
+  window.KonLook = {
+    apply: applyLook, open, close, setTheme, reset,
+    paletteFrom, sampleImage, colorToRgb, mixColor, rgbToHex
+  };
   applyLook().then(notify);
   setInterval(watch, 1500);
   window.addEventListener('storage', () => { applyLook().then(notify); });

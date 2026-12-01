@@ -2,7 +2,21 @@ const TASKS = 'https://tasks.koutnet.pw';
 const KEY = 'koutnet_sp_token';
 let token = localStorage.getItem(KEY) || '';
 let me = null;
-let pendingImage = '';
+let pendingMedia = [];
+let composerPreviewOn = false;
+const MAX_POST = 9000;
+const MAX_POST_IMAGES = 6;
+const MAX_GIF = 4 * 1024 * 1024;
+const MAX_VIDEO = 10 * 1024 * 1024;
+// Links inside these surfaces stay direct; everything else goes through the interstitial.
+const SAFE_LINKS = [
+  'https://koutnet.pw',
+  'https://sp.koutnet.pw',
+  'https://app.koutnet.pw',
+  'https://tasks.koutnet.pw',
+  'https://invent.kde.org/bitzuka/koutnet/',
+  'https://github.com/bitzuka/KOutNet-Frameworks'
+];
 let profileYear = new Date().getFullYear();
 let profileYearAuto = true;
 let currentProfile = null;
@@ -114,7 +128,7 @@ function loadLook() {
   const d = { ...local };
   const shared = readSharedLook();
   if (shared && shared.look && typeof shared.look === 'object') {
-    for (const k of ['wallpaperUrl', 'colors', 'auto']) {
+    for (const k of ['wallpaperUrl', 'colors', 'auto', 'hideProfileBackgrounds']) {
       if (Object.prototype.hasOwnProperty.call(shared.look, k)) d[k] = shared.look[k];
     }
     if (shared.look.wallpaper) d.wallpaper = shared.look.wallpaper;
@@ -123,7 +137,8 @@ function loadLook() {
     wallpaper: typeof d.wallpaper === 'string' ? d.wallpaper : '',
     wallpaperUrl: typeof d.wallpaperUrl === 'string' ? d.wallpaperUrl : '',
     colors: d.colors && typeof d.colors === 'object' ? d.colors : {},
-    auto: d.auto !== false
+    auto: d.auto !== false,
+    hideProfileBackgrounds: d.hideProfileBackgrounds === true
   };
 }
 
@@ -212,7 +227,7 @@ function paletteFrom(rgb) {
   const dark = luminance(rgb) < 0.45;
   const black = { r: 0, g: 0, b: 0 };
   const white = { r: 255, g: 255, b: 255 };
-  const bg = dark ? mixColor(rgb, black, 0.74) : mixColor(rgb, white, 0.78);
+  const bg = dark ? mixColor(rgb, black, 0.45) : mixColor(rgb, white, 0.78);
   const card = dark ? mixColor(rgb, black, 0.58) : mixColor(rgb, white, 0.90);
   const border = dark ? mixColor(rgb, white, 0.18) : mixColor(rgb, black, 0.20);
   const fg = dark ? { r: 230, g: 237, b: 243 } : { r: 31, g: 35, b: 40 };
@@ -274,6 +289,7 @@ async function applyLook() {
   html.classList.toggle('has-wallpaper', !!src);
   html.style.setProperty('--sp-bg-image', src ? 'url("' + src.replace(/"/g, '%22') + '")' : 'none');
 
+  const manual = new Set(Object.keys(look.colors || {}));
   let finalBg = '';
   if (src && look.auto !== false) {
     try {
@@ -282,7 +298,8 @@ async function applyLook() {
       clearColors();
       finalBg = palette.bg;
       for (const [k, v] of Object.entries(palette)) {
-        if (!k.startsWith('_')) html.style.setProperty('--' + k, v);
+        // A colour picked by hand must survive an automatic palette refresh.
+        if (!k.startsWith('_') && !manual.has(k)) html.style.setProperty('--' + k, v);
       }
     } catch (_) {
       /* keep the colours already applied by the inline head script */
@@ -312,35 +329,36 @@ async function applyLook() {
     writeSharedLook(shared);
   }
 
-  normalizeColors();
+  normalizeColors(manual);
 }
 
 // Saved palettes can end up half light and half dark. Bring every surface back
-// to one tone and force readable text instead of dark-on-dark.
-function normalizeColors() {
+// to one tone and force readable text instead of dark-on-dark. Colours the user
+// picked by hand are excluded: otherwise unusual hues get silently replaced.
+function normalizeColors(manual = new Set()) {
   const html = document.documentElement;
   const cs = getComputedStyle(html);
   const lum = (key, fallback) => luminance(colorToRgb(cs.getPropertyValue('--' + key) || fallback));
   const bgLum = lum('bg', '#ffffff');
   let cardLum = lum('card', bgLum < 0.45 ? '#161b22' : '#f6f8fa');
-  if (Math.abs(bgLum - cardLum) > 0.3) {
+  if (!manual.has('card') && Math.abs(bgLum - cardLum) > 0.3) {
     html.style.setProperty('--card', bgLum < 0.45 ? '#161b22' : '#f6f8fa');
     cardLum = bgLum;
   }
   const surface = (bgLum + cardLum) / 2;
   const lightText = surface < 0.45;
-  if (lightText ? lum('fg', '#1f2328') < 0.65 : lum('fg', '#1f2328') > 0.35) {
+  if (!manual.has('fg') && (lightText ? lum('fg', '#1f2328') < 0.65 : lum('fg', '#1f2328') > 0.35)) {
     html.style.setProperty('--fg', lightText ? '#e6edf3' : '#1f2328');
   }
-  if (Math.abs(lum('muted', '#656d76') - surface) < 0.2) {
+  if (!manual.has('muted') && Math.abs(lum('muted', '#656d76') - surface) < 0.2) {
     html.style.setProperty('--muted', lightText ? '#8d96a0' : '#656d76');
   }
-  if (Math.abs(lum('border', '#d0d7de') - surface) < 0.06) {
+  if (!manual.has('border') && Math.abs(lum('border', '#d0d7de') - surface) < 0.06) {
     html.style.setProperty('--border', lightText ? '#30363d' : '#d0d7de');
   }
-  if (Math.abs(lum('accent', '#0969da') - surface) < 0.12) {
+  if (!manual.has('accent') && Math.abs(lum('accent', '#0969da') - surface) < 0.12) {
     html.style.setProperty('--accent', lightText ? '#4493f8' : '#0969da');
-    html.style.setProperty('--accent-fg', lightText ? '#0d1117' : '#ffffff');
+    if (!manual.has('accent-fg')) html.style.setProperty('--accent-fg', lightText ? '#0d1117' : '#ffffff');
   }
 }
 
@@ -364,6 +382,8 @@ function fillAppearance() {
   if (url) url.value = look.wallpaperUrl || '';
   const auto = $('#autoColors');
   if (auto) auto.checked = look.auto !== false;
+  const hideProfileBg = $('#hideProfileBackgrounds');
+  if (hideProfileBg) hideProfileBg.checked = look.hideProfileBackgrounds === true;
   document.querySelectorAll('#appearance input[data-color]').forEach((input) => {
     const key = input.dataset.color;
     const raw = (look.colors && look.colors[key]) ||
@@ -456,8 +476,15 @@ function initAppearance() {
     fillAppearance();
   };
 
+  const hideProfileBg = $('#hideProfileBackgrounds');
+  if (hideProfileBg) hideProfileBg.onchange = async () => {
+    look.hideProfileBackgrounds = hideProfileBg.checked;
+    saveLook();
+    if (currentProfile) await applyProfileWallpaper(currentProfile);
+  };
+
   $('#appearanceReset').onclick = async () => {
-    look = { wallpaper: '', wallpaperUrl: '', colors: {}, auto: true };
+    look = { wallpaper: '', wallpaperUrl: '', colors: {}, auto: true, hideProfileBackgrounds: false };
     localStorage.removeItem(LOOK_KEY);
     localStorage.removeItem('koutnet_sp_theme');
     localStorage.removeItem('koutnet_sp_look_theme');
@@ -552,9 +579,9 @@ function makeHoverCard(p) {
 
   const nameBox = el('div', 'hc-name');
   const strong = el('strong', '', p.displayName || p.username);
+  strong.title = '@' + p.username;
   if (p.verified) strong.append(verifiedIcon());
   nameBox.append(strong);
-  nameBox.append(el('span', 'hc-nick', '@' + p.username));
   banner.append(nameBox);
 
   const avatarPos = el('div', 'hc-avatar-pos');
@@ -685,6 +712,54 @@ function renderUser() {
   }
 }
 
+function cssUrl(url) {
+  return 'url("' + String(url).replace(/"/g, '%22') + '")';
+}
+
+const profilePaletteCache = new Map();
+let profilePaletteSeq = 0;
+
+// Only the viewed profile is themed. The user's global theme and saved colors stay untouched.
+async function applyProfileWallpaper(p) {
+  const host = $('#profile');
+  const seq = ++profilePaletteSeq;
+  if (!host) return;
+  host.classList.remove('profile-themed');
+  for (const key of ['--profile-image', '--profile-tint', '--profile-photo-accent',
+    '--profile-accent', '--profile-accent-fg', '--profile-bg', '--profile-card', '--profile-border']) {
+    host.style.removeProperty(key);
+  }
+  const url = p && p.pageBackgroundUrl;
+  const isOwn = !!(me && p && me.username && p.username && me.username === p.username);
+  if (!url || (look.hideProfileBackgrounds && !isOwn)) return;
+  host.classList.add('profile-themed');
+  host.style.setProperty('--profile-image', cssUrl(url));
+  let rgb = profilePaletteCache.get(url);
+  if (!rgb) {
+    try {
+      rgb = await sampleImage(/^https?:\/\//.test(url) ? bgProxy(url) : url);
+      if (profilePaletteCache.size >= 32) profilePaletteCache.delete(profilePaletteCache.keys().next().value);
+      profilePaletteCache.set(url, rgb);
+    } catch (_) {
+      return;
+    }
+  }
+  if (seq !== profilePaletteSeq) return;
+  const palette = paletteFrom(rgb);
+  const tint = rgbToHex(rgb);
+  host.style.setProperty('--profile-tint', tint);
+  host.style.setProperty('--profile-photo-accent', palette.accent);
+  host.style.setProperty('--profile-accent', `color-mix(in srgb, var(--accent) 62%, ${palette.accent} 38%)`);
+  host.style.setProperty('--profile-accent-fg', 'var(--accent-fg)');
+  host.style.setProperty('--profile-bg', `color-mix(in srgb, var(--bg) 86%, ${tint} 14%)`);
+  host.style.setProperty('--profile-card', `color-mix(in srgb, var(--card) 82%, ${tint} 18%)`);
+  host.style.setProperty('--profile-border', `color-mix(in srgb, var(--border) 70%, ${palette.accent} 30%)`);
+}
+
+function clearProfileWallpaper() {
+  applyProfileWallpaper(null);
+}
+
 function setTab(name, username) {
   closeHoverCard();
   const profile = name === 'profile';
@@ -694,7 +769,7 @@ function setTab(name, username) {
   const path = profile ? (username ? '/u/' + encodeURIComponent(username) : '/profile') : '/';
   if (location.pathname !== path) history.pushState({ tab: name, username: username || '' }, '', path);
   if (profile) loadProfile(username);
-  else loadPosts();
+  else { clearProfileWallpaper(); loadPosts(); }
 }
 
 function showProfile(username) {
@@ -841,6 +916,28 @@ function addImageDownload(img, wrapClass) {
   return wrap;
 }
 
+function isSafeLink(href) {
+  let u;
+  try { u = new URL(href, location.origin); } catch (_) { return true; }
+  if (u.origin === location.origin) return true;
+  if (!/^https?:$/.test(u.protocol)) return false;
+  return SAFE_LINKS.some((base) => {
+    let b;
+    try { b = new URL(base); } catch (_) { return false; }
+    if (u.origin !== b.origin) return false;
+    const prefix = b.pathname.replace(/\/+$/, '');
+    return !prefix || u.pathname === prefix || u.pathname.startsWith(prefix + '/');
+  });
+}
+
+function externalInterstitial(href) {
+  if (!/^https?:\/\//i.test(href) && !href.startsWith('//')) return '';
+  let u;
+  try { u = new URL(href, location.origin); } catch (_) { return ''; }
+  if (isSafeLink(u.href)) return '';
+  return '/go.html?url=' + encodeURIComponent(u.href);
+}
+
 function renderMarkdown(text) {
   if (!md || !window.DOMPurify) {
     const plain = el('div', 'post-text');
@@ -861,9 +958,17 @@ function renderMarkdown(text) {
 
   tpl.content.querySelectorAll('a[href]').forEach((a) => {
     const href = a.getAttribute('href') || '';
-    if (/^https?:\/\//i.test(href)) {
+    if (!/^https?:\/\//i.test(href) && !href.startsWith('//')) return;
+    const go = externalInterstitial(href);
+    a.rel = 'noopener noreferrer';
+    if (go) {
+      // The interstitial must open in the same tab, not in a new one.
+      a.removeAttribute('target');
+      a.href = go;
+      const mark = el('span', 'i-mark', ' [i]');
+      a.after(mark);
+    } else {
       a.target = '_blank';
-      a.rel = 'noopener noreferrer';
     }
   });
 
@@ -882,6 +987,29 @@ function renderMarkdown(text) {
   });
 
   return tpl.content;
+}
+
+function viewerImagesFor(img) {
+  const scope = img.closest('.post, .sp-post');
+  if (!scope) return [];
+  return Array.from(scope.querySelectorAll('img')).filter((node) => {
+    if (node.closest('.image-download, .preview-thumb, .edit-icon, .sp-like-icon, .sp-delete-icon, .brand')) return false;
+    return !!node.closest('.post-text, .post-media, .post-preview-card, .sp-post-text, .sp-post-media');
+  });
+}
+
+function initImageViewer() {
+  document.addEventListener('click', (e) => {
+    if (e.defaultPrevented || e.button !== 0) return;
+    const img = e.target.closest && e.target.closest('img');
+    if (!img || img.closest('a')) return;
+    if (!img.closest('.post-text, .post-media, .post-preview-card, .sp-post-text, .sp-post-media')) return;
+    const images = viewerImagesFor(img);
+    const index = images.indexOf(img);
+    if (index < 0 || !window.KonViewer) return;
+    e.preventDefault();
+    window.KonViewer.open(images, index);
+  });
 }
 
 // ---- comments: Tasks components, Tasks data ----
@@ -1106,6 +1234,33 @@ async function loadComments(postId, box, btn, onLikeChanged) {
   }
 }
 
+function buildMediaGrid(media, downloadable = true) {
+  const gallery = el('div', 'post-media media-' + Math.min(6, media.length));
+  for (const m of media) {
+    const item = el('div', 'media-item' + (m.type === 'video' ? ' video' : ''));
+    let node;
+    if (m.type === 'video') {
+      node = document.createElement('video');
+      node.controls = true;
+      node.preload = 'metadata';
+    } else {
+      node = el('img');
+      node.alt = 'Вложение к посту';
+    }
+    node.src = m.url;
+    node.loading = 'lazy';
+    item.append(node);
+    if (downloadable && m.type !== 'video') {
+      const dl = el('a', 'image-download', 'скачать');
+      dl.href = m.url;
+      dl.download = imageFileName(m.url);
+      item.append(dl);
+    }
+    gallery.append(item);
+  }
+  return gallery;
+}
+
 function makePost(p) {
   const box = el('article', 'post');
   const head = el('div', 'post-head');
@@ -1124,18 +1279,25 @@ function makePost(p) {
   const time = el('time', '', formatTime(p.createdAt));
   time.dateTime = p.createdAt;
   head.append(time);
+  if (Number(p.editCount) > 0) {
+    const edited = el('span', 'post-edited', '[отредактировано!(' + Number(p.editCount) + ' раз)]');
+    if (p.updatedAt) edited.title = 'Изменено ' + formatTime(p.updatedAt);
+    head.append(edited);
+  }
   box.append(head);
   const body = el('div', 'post-text markdown-body');
   body.append(renderMarkdown(p.text));
   box.append(body);
-  if (p.image) {
-    const img = el('img', 'post-image');
-    img.src = p.image;
-    img.alt = 'Картинка к посту';
-    img.loading = 'lazy';
-    box.append(img);
-    addImageDownload(img, 'post-image-wrap image-wrap');
-  }
+  const postImages = Array.isArray(p.images) && p.images.length
+    ? p.images : (p.image ? [p.image] : []);
+  const postMedia = Array.isArray(p.media) && p.media.length
+    ? p.media.map((m) => ({
+        name: m.name,
+        type: m.type || 'image',
+        url: m.url || '/api/images/' + m.name
+      }))
+    : postImages.map((name) => ({ name, type: 'image', url: name }));
+  if (postMedia.length) box.append(buildMediaGrid(postMedia));
 
   const foot = el('div', 'post-foot');
   const toggle = el('button', 'link-btn', 'Комментарии (' + (p.commentCount ?? 0) + ')');
@@ -1177,6 +1339,93 @@ function makePost(p) {
   views.title = 'Просмотры';
   const actions = el('div', 'post-actions');
   actions.append(like, dislike, views);
+
+  let editBox = null;
+  const toggleEdit = () => {
+    if (editBox) { editBox.remove(); editBox = null; return; }
+    editBox = el('div', 'edit-box');
+    const ta = el('textarea');
+    ta.maxLength = MAX_POST;
+    ta.value = p.text || '';
+    const counter = el('span', 'counter muted small');
+    const preview = el('div', 'preview-row');
+    const fileInput = document.createElement('input');
+    fileInput.type = 'file';
+    fileInput.multiple = true;
+    fileInput.hidden = true;
+    fileInput.accept = 'image/*,video/mp4,video/webm,.gif';
+    const fileLabel = el('label', 'button-link file-label');
+    fileLabel.append(document.createTextNode('добавить файлы'));
+    fileLabel.append(fileInput);
+    const clearBtn = el('button', '', 'убрать все файлы');
+    clearBtn.type = 'button';
+    const previewToggle = el('button', '', 'предпросмотр');
+    previewToggle.type = 'button';
+    const save = el('button', 'btn-primary', 'сохранить');
+    save.type = 'button';
+    const cancel = el('button', '', 'отмена');
+    cancel.type = 'button';
+    const list = postMedia.map((m) => ({ name: m.name, type: m.type, url: m.url }));
+    const rendered = el('div', 'post-preview-card hidden');
+    let editPreviewOn = false;
+    const renderEditPreview = () => {
+      const body = el('div', 'post-text markdown-body');
+      const text = ta.value.trim();
+      if (text) body.append(renderMarkdown(text));
+      else body.append(el('p', 'muted small', 'Здесь появится предпросмотр поста.'));
+      rendered.replaceChildren(body);
+      const media = list
+        .filter((m) => m.data || m.url)
+        .map((m) => ({ url: m.data || m.url, type: m.type || 'image' }));
+      if (media.length) rendered.append(buildMediaGrid(media, false));
+    };
+    const setEditPreview = (on) => {
+      editPreviewOn = !!on;
+      previewToggle.textContent = editPreviewOn ? 'редактировать' : 'предпросмотр';
+      ta.classList.toggle('hidden', editPreviewOn);
+      preview.classList.toggle('hidden', editPreviewOn);
+      rendered.classList.toggle('hidden', !editPreviewOn);
+      if (editPreviewOn) renderEditPreview();
+      else ta.focus();
+    };
+    const refresh = () => {
+      counter.textContent = ta.value.length + ' / ' + MAX_POST;
+      save.disabled = !ta.value.trim() && !list.length;
+      fileLabel.textContent = list.length
+        ? 'добавить файлы (' + list.length + '/' + MAX_POST_IMAGES + ')'
+        : 'добавить файлы (до 6)';
+      renderMediaPreview(preview, list, refresh);
+      if (editPreviewOn) renderEditPreview();
+    };
+    previewToggle.onclick = () => setEditPreview(!editPreviewOn);
+    fileInput.onchange = async (e) => {
+      const files = Array.from(e.target.files || []);
+      e.target.value = '';
+      if (await addAttachments(files, list)) refresh();
+    };
+    clearBtn.onclick = () => { list.length = 0; fileInput.value = ''; refresh(); };
+    cancel.onclick = () => { editBox.remove(); editBox = null; };
+    save.onclick = async () => {
+      save.disabled = true;
+      try {
+        const updated = await api('/api/posts/' + encodeURIComponent(p.id) + '/edit', {
+          method: 'POST',
+          body: { text: ta.value, media: mediaPayload(list) }
+        });
+        box.replaceWith(makePost(updated));
+        toast('Пост изменён.');
+      } catch (e) {
+        toast(e.message);
+        save.disabled = false;
+      }
+    };
+    const row = el('div', 'edit-row');
+    row.append(fileLabel, clearBtn, previewToggle, counter, save, cancel);
+    editBox.append(ta, preview, row, rendered);
+    box.insertBefore(editBox, foot);
+    refresh();
+    ta.focus();
+  };
 
   const comments = el('div', 'comments-box hidden');
   const highlight = el('div', 'post-highlight hidden');
@@ -1246,6 +1495,14 @@ function makePost(p) {
   };
   foot.append(toggle, actions);
   if (p.ownedByMe) {
+    const editBtn = el('button', 'link-btn edit-btn');
+    const editImg = el('img', 'edit-icon');
+    editImg.src = '/edit-icon.png';
+    editImg.alt = '';
+    editBtn.append(editImg, document.createTextNode(' изменить'));
+    editBtn.title = 'Редактировать свой пост';
+    editBtn.onclick = toggleEdit;
+    actions.append(editBtn);
     actions.append(trashButton('Удалить свой пост', () => {
       if (!confirm('Удалить ваш пост?')) return;
       const btn = actions.querySelector('.delete-btn');
@@ -1326,6 +1583,7 @@ function renderProfile(p) {
   const host = $('#profile');
   currentProfile = p;
   host.replaceChildren();
+  applyProfileWallpaper(p);
   const own = isOwn(p);
 
   const section = el('section', 'profile');
@@ -1505,46 +1763,84 @@ function renderEdit(p) {
   };
   section.append(save);
 
+  const applyImage = async (kind, data) => {
+    const next = await api('/api/profile/image/' + kind, { method: 'PUT', body: { data } });
+    if (isOwn(next)) me = next;
+    profileCardCache.clear();
+    renderProfile(next);
+  };
+  const deleteImage = async (kind) => {
+    err.textContent = '';
+    try {
+      const next = await api('/api/profile/image/' + kind, { method: 'DELETE', body: {} });
+      if (isOwn(next)) me = next;
+      profileCardCache.clear();
+      renderProfile(next);
+    } catch (e) { err.textContent = e.message; }
+  };
+
   const row = el('div', 'img-row');
-  for (const kind of ['avatar', 'banner']) {
+  const kinds = {
+    avatar: {
+      label: 'Аватарка', width: 256, height: 256, limit: 140 * 1024,
+      accept: 'image/jpeg,image/png,image/webp',
+      cropTitle: 'Выберите круг для аватарки'
+    },
+    banner: {
+      label: 'Баннер', width: 1200, height: 400, limit: 380 * 1024,
+      accept: 'image/jpeg,image/png,image/webp',
+      cropTitle: 'Выберите область для баннера'
+    },
+    pageBackground: {
+      label: 'Основной фон профиля', accept: 'image/jpeg,image/png,image/webp,image/gif'
+    }
+  };
+  for (const kind of ['avatar', 'banner', 'pageBackground']) {
+    const cfg = kinds[kind];
     const box = el('div', '');
     const title = el('p', '');
-    title.append(el('strong', '', kind === 'avatar' ? 'Аватарка' : 'Баннер'));
+    title.append(el('strong', '', cfg.label));
     box.append(title);
     const input = el('input', '');
     input.type = 'file';
-    input.accept = 'image/*';
+    input.accept = cfg.accept;
     input.onchange = async () => {
       const file = input.files && input.files[0];
       input.value = '';
       if (!file) return;
       err.textContent = '';
       try {
-        const data = await compressProfileImage(file, kind);
-        const next = await api('/api/profile/image/' + kind, { method: 'PUT', body: { data } });
-        if (isOwn(next)) me = next;
-      profileCardCache.clear();
-        renderProfile(next);
+        if (!cfg.width) {
+          await applyImage(kind, await window.KonCropper.readFile(file, 4 * 1024 * 1024));
+        } else if (!window.KonCropper) {
+          throw new Error('Cropper.js не загружен.');
+        } else {
+          window.KonCropper.open({
+            file,
+            shape: kind,
+            title: cfg.cropTitle,
+            width: cfg.width,
+            height: cfg.height,
+            limit: cfg.limit,
+            onSave: (data) => applyImage(kind, data).catch((e) => { err.textContent = e.message || 'Не удалось сохранить картинку.'; }),
+            onError: (e) => { err.textContent = e.message || 'Не удалось прочитать картинку.'; }
+          });
+        }
       } catch (e) { err.textContent = e.message || 'Не удалось прочитать картинку.'; }
     };
     box.append(input);
-    if (kind === 'avatar' ? p.avatarUrl : p.bannerUrl) {
+    const currentUrl = kind === 'avatar' ? p.avatarUrl
+      : kind === 'banner' ? p.bannerUrl
+      : p.pageBackgroundUrl;
+    if (currentUrl) {
       const remove = el('button', '', 'Удалить');
-      remove.onclick = async () => {
-        err.textContent = '';
-        try {
-          const next = await api('/api/profile/image/' + kind, { method: 'DELETE', body: {} });
-          if (isOwn(next)) me = next;
-      profileCardCache.clear();
-          renderProfile(next);
-        } catch (e) { err.textContent = e.message; }
-      };
+      remove.onclick = () => deleteImage(kind);
       box.append(remove);
     }
     row.append(box);
   }
   section.append(row);
-  section.append(el('p', 'muted small', 'Картинки автоматически уменьшаются. Новая загрузка заменяет старую.'));
+  section.append(el('p', 'muted small', 'Аватарка и баннер обрезаются в удобной рамке. Основной фон профиля может быть фото или GIF до 4 МБ и применяется ко всей странице просматриваемого профиля.'));
   section.append(err);
 
   section.append(el('h2', 'thread-title', 'Удаление аккаунта'));
@@ -1574,39 +1870,6 @@ function renderEdit(p) {
   return section;
 }
 
-function compressProfileImage(file, kind) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    const url = URL.createObjectURL(file);
-    img.onload = () => {
-      URL.revokeObjectURL(url);
-      const w = kind === 'avatar' ? 256 : 1200;
-      const h = kind === 'avatar' ? 256 : 400;
-      const limit = kind === 'avatar' ? 140 * 1024 : 380 * 1024;
-      const canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) { reject(new Error('no canvas')); return; }
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, w, h);
-      const scale = Math.max(w / img.width, h / img.height);
-      const sw = w / scale;
-      const sh = h / scale;
-      ctx.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, 0, 0, w, h);
-      let q = 0.85;
-      let out = canvas.toDataURL('image/jpeg', q);
-      while (out.length * 0.75 > limit && q > 0.4) {
-        q -= 0.1;
-        out = canvas.toDataURL('image/jpeg', q);
-      }
-      resolve(out);
-    };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Не удалось прочитать картинку.')); };
-    img.src = url;
-  });
-}
-
 async function loadProfile(username) {
   const host = $('#profile');
   host.replaceChildren(el('p', 'empty', 'Загрузка профиля…'));
@@ -1616,54 +1879,197 @@ async function loadProfile(username) {
       : (me ? me : (await api('/api/me')).profile);
     renderProfile(p);
   } catch (e) {
+    clearProfileWallpaper();
     host.replaceChildren(el('p', 'empty', e.message));
   }
+}
+
+function encodeCanvas(canvas, quality) {
+  let out = canvas.toDataURL('image/webp', quality);
+  if (!out.startsWith('data:image/webp')) out = canvas.toDataURL('image/jpeg', quality);
+  return out;
+}
+
+// base64 is ~4/3 of the binary size, so this is the real byte count we store
+function dataUrlBytes(s) {
+  const i = s.indexOf(',');
+  return i < 0 ? s.length : Math.max(0, Math.floor((s.length - i - 1) * 0.75));
 }
 
 async function compressImage(file) {
   const url = URL.createObjectURL(file);
   const img = new Image();
-  await new Promise((resolve, reject) => {
-    img.onload = resolve;
-    img.onerror = reject;
-    img.src = url;
-  });
-  const max = 1600;
-  const scale = Math.min(1, max / Math.max(img.width, img.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(img.width * scale));
-  canvas.height = Math.max(1, Math.round(img.height * scale));
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  URL.revokeObjectURL(url);
-
-  const target = 350 * 1024;
-  let quality = 0.82;
-  let out = canvas.toDataURL('image/webp', quality);
-  if (!out.startsWith('data:image/webp')) out = canvas.toDataURL('image/jpeg', quality);
-  while (out.length * 0.75 > target && quality > 0.45) {
-    quality -= 0.08;
-    out = canvas.toDataURL('image/webp', quality);
-    if (!out.startsWith('data:image/webp')) out = canvas.toDataURL('image/jpeg', quality);
+  try {
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = reject;
+      img.src = url;
+    });
+    const maxSide = 1280;
+    const target = 240 * 1024;
+    const fit = Math.min(1, maxSide / Math.max(img.width, img.height));
+    let w = Math.max(1, Math.round(img.width * fit));
+    let h = Math.max(1, Math.round(img.height * fit));
+    let out = '';
+    for (let pass = 0; pass < 6; pass++) {
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      let quality = 0.82;
+      out = encodeCanvas(canvas, quality);
+      while (dataUrlBytes(out) > target && quality > 0.5) {
+        quality -= 0.08;
+        out = encodeCanvas(canvas, quality);
+      }
+      if (dataUrlBytes(out) <= target) break;
+      // noisy photos and the JPEG fallback may still be too heavy: shrink and retry
+      if (Math.max(w, h) <= 300) break;
+      w = Math.max(1, Math.round(w * 0.75));
+      h = Math.max(1, Math.round(h * 0.75));
+    }
+    return out;
+  } finally {
+    URL.revokeObjectURL(url);
   }
-  return out;
+}
+
+function readDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Не удалось прочитать файл.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+const isGifFile = (file) => (file.type || '').toLowerCase() === 'image/gif' || /\.gif$/i.test(file.name || '');
+const isVideoFile = (file) => (file.type || '').toLowerCase().startsWith('video/') || /\.(mp4|webm)$/i.test(file.name || '');
+
+async function attachmentFromFile(file) {
+  const mime = (file.type || '').toLowerCase();
+  if (isGifFile(file)) {
+    if (file.size > MAX_GIF) throw new Error('GIF слишком большой, максимум 4 МБ.');
+    return { type: 'gif', name: file.name || '', data: await readDataUrl(file) };
+  }
+  if (isVideoFile(file)) {
+    if (!['video/mp4', 'video/webm'].includes(mime)) throw new Error('Поддерживаются видео MP4 и WebM.');
+    if (file.size > MAX_VIDEO) throw new Error('Видео слишком большое, максимум 10 МБ.');
+    return { type: 'video', name: file.name || '', data: await readDataUrl(file) };
+  }
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) {
+    throw new Error('Нужна картинка JPEG, PNG, WebP, GIF или видео MP4/WebM.');
+  }
+  return { type: 'image', name: file.name || '', data: await compressImage(file) };
+}
+
+function mediaPayload(list) {
+  return list.map((m) => (m.data ? { data: m.data } : { name: m.name }));
+}
+
+function renderMediaPreview(box, list, onChange) {
+  box.replaceChildren();
+  list.forEach((item, i) => {
+    const thumb = el('span', 'preview-thumb' + (item.type === 'video' ? ' video' : ''));
+    let node;
+    if (item.type === 'video') {
+      node = document.createElement('video');
+      node.muted = true;
+      node.preload = 'metadata';
+    } else {
+      node = el('img');
+      node.alt = 'Предпросмотр ' + (i + 1);
+    }
+    node.src = item.data || item.url || '';
+    node.loading = 'lazy';
+    thumb.append(node);
+    const remove = el('button', 'preview-remove', '×');
+    remove.type = 'button';
+    remove.title = 'Убрать файл ' + (i + 1);
+    remove.setAttribute('aria-label', remove.title);
+    remove.onclick = () => { list.splice(i, 1); onChange(); };
+    thumb.append(remove);
+    box.append(thumb);
+  });
+}
+
+async function addAttachments(files, list) {
+  let added = 0;
+  for (const file of files) {
+    if (list.length >= MAX_POST_IMAGES) {
+      toast('Можно прикрепить не больше 6 файлов.');
+      break;
+    }
+    if (isVideoFile(file) && list.some((x) => x.type === 'video')) {
+      toast('Можно прикрепить не больше одного видео.');
+      continue;
+    }
+    try {
+      list.push(await attachmentFromFile(file));
+      added++;
+    } catch (e) {
+      toast(e.message);
+    }
+  }
+  return added;
+}
+
+function renderPostPreview() {
+  const box = $('#postPreview');
+  if (!composerPreviewOn || !box) return;
+  const card = el('div', 'post post-preview-card');
+  const text = $('#postText').value.trim();
+  if (text) {
+    const body = el('div', 'post-text markdown-body');
+    body.append(renderMarkdown(text));
+    card.append(body);
+  }
+  const media = pendingMedia
+    .filter((m) => m.data || m.url)
+    .map((m) => ({ url: m.data || m.url, type: m.type || 'image' }));
+  if (media.length) card.append(buildMediaGrid(media, false));
+  if (!text && !media.length) card.append(el('p', 'muted small', 'Здесь появится предпросмотр поста.'));
+  box.replaceChildren(card);
+}
+
+function setComposerPreview(on) {
+  composerPreviewOn = !!on;
+  const toggle = $('#postPreviewToggle');
+  toggle.textContent = composerPreviewOn ? 'редактировать' : 'предпросмотр';
+  toggle.setAttribute('aria-pressed', String(composerPreviewOn));
+  $('#postText').classList.toggle('hidden', composerPreviewOn);
+  $('#composer .md-toolbar').classList.toggle('hidden', composerPreviewOn);
+  $('#imagePreview').classList.toggle('hidden', composerPreviewOn);
+  $('#postPreview').classList.toggle('hidden', !composerPreviewOn);
+  renderPostPreview();
 }
 
 function updateComposer() {
   const text = $('#postText').value;
-  $('#counter').textContent = text.length + ' / 500';
-  $('#postSubmit').disabled = !me || (!text.trim() && !pendingImage);
+  $('#counter').textContent = text.length + ' / ' + MAX_POST;
+  $('#postSubmit').disabled = !me || (!text.trim() && !pendingMedia.length);
+  if (composerPreviewOn) renderPostPreview();
+}
+
+function renderPendingImages() {
+  renderMediaPreview($('#imagePreview'), pendingMedia, () => {
+    renderPendingImages();
+    updateComposer();
+  });
+  $('#clearImage').classList.toggle('hidden', !pendingMedia.length);
+  $('#fileLabel').textContent = pendingMedia.length
+    ? pendingMedia.length + ' / ' + MAX_POST_IMAGES + ' файлов'
+    : 'Прикрепить файлы (до 6)';
+  if (composerPreviewOn) renderPostPreview();
 }
 
 function clearImage() {
-  pendingImage = '';
+  pendingMedia = [];
   $('#postImage').value = '';
-  $('#imagePreview').src = '';
-  $('#imagePreview').classList.add('hidden');
-  $('#clearImage').classList.add('hidden');
-  $('#fileLabel').textContent = 'Прикрепить картинку';
+  renderPendingImages();
   updateComposer();
 }
 
@@ -1774,6 +2180,7 @@ async function init() {
   initAppearance();
   initMarkdown();
   initComposerToolbar();
+  initImageViewer();
 
   const code = new URLSearchParams(location.search).get('code');
   if (code) {
@@ -1822,32 +2229,59 @@ async function init() {
 
   $('#postText').addEventListener('input', updateComposer);
   $('#postImage').addEventListener('change', async (e) => {
-    const file = e.target.files && e.target.files[0];
-    if (!file) return;
-    try {
-      const data = await compressImage(file);
-      pendingImage = data;
-      const preview = $('#imagePreview');
-      preview.src = data;
-      preview.classList.remove('hidden');
-      $('#clearImage').classList.remove('hidden');
-      $('#fileLabel').textContent = file.name + ' · ' + Math.round(data.length * 0.75 / 1024) + ' КБ';
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!files.length) return;
+    if (await addAttachments(files, pendingMedia)) {
+      renderPendingImages();
       updateComposer();
-    } catch (_) {
-      toast('Не удалось прочитать картинку.');
     }
   });
   $('#clearImage').onclick = clearImage;
+  $('#postPreviewToggle').onclick = () => setComposerPreview(!composerPreviewOn);
 
-  $('#composer').addEventListener('submit', async (e) => {
+  const composer = $('#composer');
+  composer.addEventListener('dragover', (e) => {
+    if (!Array.from(e.dataTransfer?.types || []).includes('Files')) return;
+    e.preventDefault();
+    composer.classList.add('dragging');
+  });
+  composer.addEventListener('dragleave', () => composer.classList.remove('dragging'));
+  composer.addEventListener('drop', async (e) => {
+    if (!e.dataTransfer?.files?.length) return;
+    e.preventDefault();
+    composer.classList.remove('dragging');
+    if (await addAttachments(Array.from(e.dataTransfer.files), pendingMedia)) {
+      renderPendingImages();
+      updateComposer();
+    }
+  });
+  $('#postText').addEventListener('paste', async (e) => {
+    const files = Array.from(e.clipboardData?.items || [])
+      .filter((x) => x.kind === 'file')
+      .map((x) => x.getAsFile())
+      .filter(Boolean);
+    if (!files.length) return;
+    e.preventDefault();
+    if (await addAttachments(files, pendingMedia)) {
+      renderPendingImages();
+      updateComposer();
+    }
+  });
+
+  composer.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!me) return toast('Сначала войдите через Tasks.');
     const text = $('#postText').value.trim();
-    if (!text && !pendingImage) return;
+    if (!text && !pendingMedia.length) return;
     try {
-      await api('/api/posts', { method: 'POST', body: { text, image: pendingImage } });
+      await api('/api/posts', { method: 'POST', body: {
+        text,
+        media: mediaPayload(pendingMedia)
+      } });
       $('#postText').value = '';
       clearImage();
+      setComposerPreview(false);
       loadPosts();
     } catch (err) {
       toast(err.message);

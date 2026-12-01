@@ -67,6 +67,7 @@
 }
 .image-wrap:hover .image-download, .image-wrap:focus-within .image-download { opacity: 1; pointer-events: auto; }
 @media (hover: none) { .image-download { opacity: 1; pointer-events: auto; } }
+.markdown-body img, .sp-post-media img { cursor: zoom-in; }
 `;
 
   function slugifyHeading(s) {
@@ -165,6 +166,44 @@
     wrap.append(btn);
   }
 
+  function viewerImagesFor(img) {
+    const scope = img.closest('.post, .sp-post');
+    if (!scope) return [];
+    return Array.from(scope.querySelectorAll('img')).filter((n) => {
+      if (n.closest('.image-download, .preview-thumb, .edit-icon, .sp-like-icon, .sp-delete-icon, .brand')) return false;
+      return !!n.closest('.post-text, .post-media, .post-preview-card, .sp-post-text, .sp-post-media');
+    });
+  }
+
+  const SAFE_LINKS = [
+    'https://koutnet.pw',
+    'https://sp.koutnet.pw',
+    'https://app.koutnet.pw',
+    'https://tasks.koutnet.pw',
+    'https://invent.kde.org/bitzuka/koutnet/',
+    'https://github.com/bitzuka/KOutNet-Frameworks'
+  ];
+  function safeLink(href) {
+    let u;
+    try { u = new URL(href, location.origin); } catch (_) { return true; }
+    if (u.origin === location.origin) return true;
+    if (!/^https?:$/.test(u.protocol)) return false;
+    return SAFE_LINKS.some((base) => {
+      let b;
+      try { b = new URL(base); } catch (_) { return false; }
+      if (u.origin !== b.origin) return false;
+      const prefix = b.pathname.replace(/\/+$/, '');
+      return !prefix || u.pathname === prefix || u.pathname.startsWith(prefix + '/');
+    });
+  }
+  function interstitial(href) {
+    if (!/^https?:\/\//i.test(href) && !href.startsWith('//')) return '';
+    let u;
+    try { u = new URL(href, location.origin); } catch (_) { return ''; }
+    if (safeLink(u.href)) return '';
+    return 'https://sp.koutnet.pw/go.html?url=' + encodeURIComponent(u.href);
+  }
+
   function render(text) {
     const plain = '<div class="sp-post-text post-text">' + escapeHtml(text).replace(/\n/g, '<br>') + '</div>';
     if (!md || !window.DOMPurify) return plain;
@@ -182,9 +221,18 @@
     tpl.innerHTML = safe;
     tpl.content.querySelectorAll('a[href]').forEach((a) => {
       const href = a.getAttribute('href') || '';
-      if (/^https?:\/\//i.test(href)) {
+      if (!/^https?:\/\//i.test(href) && !href.startsWith('//')) return;
+      const go = interstitial(href);
+      a.rel = 'noopener noreferrer';
+      if (go) {
+        a.removeAttribute('target');
+        a.href = go;
+        const mark = document.createElement('span');
+        mark.className = 'i-mark';
+        mark.textContent = ' [i]';
+        a.after(mark);
+      } else {
         a.target = '_blank';
-        a.rel = 'noopener noreferrer';
       }
     });
     tpl.content.querySelectorAll('img').forEach(wrapImage);
@@ -200,6 +248,20 @@
   }
 
   document.addEventListener('click', (e) => {
+    if (!e.defaultPrevented && e.button === 0) {
+      const img = e.target.closest && e.target.closest('img');
+      if (img && !img.closest('a, .image-download, .preview-thumb, .edit-icon, .sp-like-icon, .sp-delete-icon, .brand')) {
+        if (img.closest('.post-text, .post-media, .post-preview-card, .sp-post-text, .sp-post-media')) {
+          const images = viewerImagesFor(img);
+          const index = images.indexOf(img);
+          if (index >= 0 && window.KonViewer) {
+            e.preventDefault();
+            window.KonViewer.open(images, index);
+            return;
+          }
+        }
+      }
+    }
     const copy = e.target.closest && e.target.closest('[data-copy-code]');
     if (copy) {
       const code = copy.parentElement.querySelector('code')?.textContent ?? '';
