@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Жалобы — KOutNet admin</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 15px/1.45 system-ui, sans-serif; margin: 0; background: #0d1117; color: #e6edf3; }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid #30363d; position: sticky; top: 0; background: #161b22; z-index: 2; }
+  h1 { font-size: 18px; margin: 0; }
+  main { max-width: 980px; margin: 0 auto; padding: 16px; }
+  input, select, textarea, button { font: inherit; color: inherit; background: #161b22; border: 1px solid #30363d; border-radius: 6px; padding: 6px 9px; }
+  button { cursor: pointer; }
+  button.primary { background: #238636; border-color: #238636; color: #fff; }
+  button.danger { border-color: #da3633; color: #ff7b72; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+  .card { border: 1px solid #30363d; border-radius: 8px; background: #161b22; padding: 12px 14px; margin: 10px 0; }
+  .card h3 { margin: 0 0 6px; font-size: 15px; }
+  .meta { color: #8d96a0; font-size: 13px; }
+  .text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; }
+  .muted { color: #8d96a0; }
+  .hidden { display: none !important; }
+  .err { color: #ff7b72; }
+  .ok { color: #3fb950; }
+  .pill { display: inline-block; border: 1px solid #30363d; border-radius: 12px; padding: 1px 8px; font-size: 12px; color: #8d96a0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Жалобы</h1>
+  <span id="who" class="muted"></span>
+  <button id="refresh" class="hidden">обновить</button>
+  <button id="logout" class="hidden">выйти</button>
+</header>
+<main>
+  <section id="loginBox">
+    <p class="muted">Пароль администратора Tasks (тот же, что в админке).</p>
+    <div class="row">
+      <input id="password" type="password" placeholder="пароль" autocomplete="current-password">
+      <button id="login" class="primary">войти</button>
+    </div>
+    <p id="loginErr" class="err"></p>
+  </section>
+
+  <section id="app" class="hidden">
+    <div class="row">
+      <label>статус
+        <select id="status">
+          <option value="open">открытые</option>
+          <option value="resolved">рассмотренные</option>
+          <option value="">все</option>
+        </select>
+      </label>
+      <span id="count" class="muted"></span>
+    </div>
+    <div id="list"></div>
+  </section>
+</main>
+<script>
+(function () {
+  var TOKEN_KEY = 'koutnet_admin_token';
+  var reasons = [];
+  var token = sessionStorage.getItem(TOKEN_KEY) || '';
+
+  function $(s) { return document.querySelector(s); }
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function api(path, opts) {
+    opts = opts || {};
+    opts.headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
+    if (token) opts.headers.Authorization = 'Bearer ' + token;
+    return fetch(path, opts).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (data) {
+        if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+        return data;
+      });
+    });
+  }
+  function showApp() {
+    $('#loginBox').classList.add('hidden');
+    $('#app').classList.remove('hidden');
+    $('#refresh').classList.remove('hidden');
+    $('#logout').classList.remove('hidden');
+    load();
+  }
+  function showLogin() {
+    $('#loginBox').classList.remove('hidden');
+    $('#app').classList.add('hidden');
+    $('#refresh').classList.add('hidden');
+    $('#logout').classList.add('hidden');
+  }
+  function time(s) {
+    var d = new Date(s);
+    return isNaN(d) ? '' : d.toLocaleString('ru-RU');
+  }
+  function targetLabel(r) {
+    if (r.targetType === 'post') return 'пост ' + r.targetId;
+    if (r.targetType === 'comment') return 'комментарий ' + r.targetId;
+    return 'пользователь ' + (r.targetUserId || r.targetId);
+  }
+  function render(list) {
+    var host = $('#list');
+    host.replaceChildren();
+    $('#count').textContent = 'найдено: ' + list.length;
+    if (!list.length) { host.append(el('p', 'muted', 'пусто')); return; }
+    list.forEach(function (r) {
+      var card = el('div', 'card');
+      var head = el('h3', '', r.reason + ' · ' + targetLabel(r));
+      card.append(head);
+      var meta = el('div', 'meta', 'от ' + (r.reporterName || r.reporterId) + ' · ' + time(r.createdAt));
+      card.append(meta);
+      card.append(el('div', 'text', r.text));
+      if (r.status !== 'open') {
+        var done = el('div', 'ok', 'рассмотрено: ' + r.action + (r.note ? ' — ' + r.note : '') + ' · ' + time(r.resolvedAt));
+        card.append(done);
+        host.append(card);
+        return;
+      }
+      var row = el('div', 'row');
+      var action = el('select');
+      [['dismiss', 'отклонить'],
+       ['delete-comment', 'удалить комментарий'],
+       ['delete-post', 'удалить пост'],
+       ['warn', 'предупредить'],
+       ['mute', 'мут 24ч'],
+       ['ban', 'бан']].forEach(function (pair) {
+        var o = el('option', '', pair[1]);
+        o.value = pair[0];
+        action.append(o);
+      });
+      var note = el('input');
+      note.placeholder = 'заметка модератора (необязательно)';
+      note.style.minWidth = '240px';
+      var send = el('button', 'primary', 'применить');
+      send.onclick = function () {
+        send.disabled = true;
+        api('/api/admin/reports/' + encodeURIComponent(r.id) + '/resolve', {
+          method: 'POST',
+          body: JSON.stringify({ action: action.value, note: note.value })
+        }).then(function () {
+          return load();
+        }).catch(function (e) {
+          alert(e.message);
+          send.disabled = false;
+        });
+      };
+      row.append(action, note, send);
+      card.append(row);
+      host.append(card);
+    });
+  }
+  function load() {
+    var status = $('#status').value;
+    api('/api/admin/reports' + (status ? '?status=' + encodeURIComponent(status) : ''))
+      .then(function (d) { reasons = d.reasons || []; render(d.reports || []); })
+      .catch(function (e) {
+        if (/HTTP 401/.test(e.message)) { sessionStorage.removeItem(TOKEN_KEY); token = ''; showLogin(); }
+        else alert(e.message);
+      });
+  }
+  $('#login').onclick = function () {
+    var pw = $('#password').value;
+    $('#loginErr').textContent = '';
+    api('/api/admin/login', { method: 'POST', body: JSON.stringify({ password: pw }) })
+      .then(function (d) {
+        token = d.token;
+        sessionStorage.setItem(TOKEN_KEY, token);
+        $('#password').value = '';
+        showApp();
+      })
+      .catch(function (e) { $('#loginErr').textContent = e.message; });
+  };
+  $('#password').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('#login').click(); });
+  $('#refresh').onclick = load;
+  $('#status').onchange = load;
+  $('#logout').onclick = function () {
+    sessionStorage.removeItem(TOKEN_KEY);
+    token = '';
+    showLogin();
+  };
+  if (token) showApp(); else showLogin();
+})();
+</script>
+</body>
+</html>

@@ -54,7 +54,7 @@
     const d = { ...local };
     const shared = readSharedLook();
     if (shared && shared.look && typeof shared.look === 'object') {
-      for (const k of ['wallpaper', 'wallpaperUrl', 'colors', 'auto']) {
+      for (const k of ['wallpaper', 'wallpaperUrl', 'colors', 'auto', 'hideProfileBackgrounds']) {
         if (Object.prototype.hasOwnProperty.call(shared.look, k)) d[k] = shared.look[k];
       }
     }
@@ -62,7 +62,8 @@
       wallpaper: typeof d.wallpaper === 'string' ? d.wallpaper : '',
       wallpaperUrl: typeof d.wallpaperUrl === 'string' ? d.wallpaperUrl : '',
       colors: d.colors && typeof d.colors === 'object' ? d.colors : {},
-      auto: d.auto !== false
+      auto: d.auto !== false,
+      hideProfileBackgrounds: d.hideProfileBackgrounds === true
     };
   }
 
@@ -312,7 +313,7 @@
   }
 
   function reset() {
-    const look = { wallpaper: '', wallpaperUrl: '', colors: {}, auto: true };
+    const look = { wallpaper: '', wallpaperUrl: '', colors: {}, auto: true, hideProfileBackgrounds: false };
     try {
       localStorage.removeItem(LOOK_KEY);
       localStorage.removeItem('kon_theme');
@@ -357,6 +358,7 @@
         <label>или url фона<input type="url" data-kon="url" placeholder="https://..."></label>
         <div class="kon-row"><button type="button" data-kon="urlApply">применить url</button></div>
         <label><input type="checkbox" data-kon="auto" checked> подстраивать цвета под фон</label>
+        <label><input type="checkbox" data-kon="hideProfileBg"> отключать чужие фоновые изображения профиля</label>
         <div class="kon-colors">
           <label>фон<input type="color" data-color="bg"></label>
           <label>текст<input type="color" data-color="fg"></label>
@@ -417,6 +419,12 @@
       await applyLook();
       notify();
     };
+    q('hideProfileBg').onchange = async (e) => {
+      const look = loadLook();
+      look.hideProfileBackgrounds = !!e.target.checked;
+      saveLook(look);
+      notify();
+    };
     panel.querySelectorAll('[data-color]').forEach((input) => {
       input.oninput = () => {
         const look = loadLook();
@@ -435,6 +443,7 @@
     const look = loadLook();
     q('url').value = look.wallpaperUrl || '';
     q('auto').checked = look.auto !== false;
+    q('hideProfileBg').checked = look.hideProfileBackgrounds === true;
     panel.querySelectorAll('[data-color]').forEach((input) => {
       input.value = (look.colors || {})[input.dataset.color] || getComputedStyle(document.documentElement)
         .getPropertyValue('--' + input.dataset.color).trim() || '#ffffff';
@@ -460,7 +469,7 @@
   lastShared = JSON.stringify(readSharedLook() || {});
   window.KonLook = {
     apply: applyLook, open, close, setTheme, reset,
-    paletteFrom, sampleImage, colorToRgb, mixColor, rgbToHex
+    paletteFrom, sampleImage, colorToRgb, mixColor, rgbToHex, getLook: loadLook
   };
   applyLook().then(notify);
   setInterval(watch, 1500);

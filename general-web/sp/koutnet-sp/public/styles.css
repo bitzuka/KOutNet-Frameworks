@@ -47,10 +47,25 @@ nav a { color: var(--muted); font-size: 15px; }
 nav a:hover, nav a.active { color: var(--fg); text-decoration: none; }
 nav a.active { font-weight: 600; }
 .controls { display: flex; align-items: center; gap: 8px; }
+.top-search { display: flex; align-items: center; gap: 6px; }
+.top-search input { width: 180px; max-width: 32vw; }
+.notif-btn { position: relative; padding: 3px 6px; }
+.notif-icon { display: block; height: 24px; width: auto; max-width: 36px; object-fit: contain; border-radius: 4px; }
+.notif-count { position: absolute; top: -6px; right: -8px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--accent-fg); font-size: 11px; line-height: 18px; text-align: center; }
+.notif-panel { position: fixed; top: 58px; right: 12px; z-index: 150; width: min(360px, calc(100vw - 24px)); max-height: 70vh; overflow: auto; box-shadow: 0 8px 30px rgba(0,0,0,.25); }
+.notif-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.notif-list { display: grid; gap: 6px; }
+.notif-item { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; font-size: 14px; }
+.notif-item.unread { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.notif-item .notif-meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
+.report-box { width: min(520px, 100%) !important; }
+.report-box textarea { max-width: 100%; }
+.profile-report { margin-top: 6px; }
+.feed-search-status { display: flex; align-items: center; gap: 10px; padding: 4px 2px; }
 .avatar-sm { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; border: 1px solid var(--border); }
 .avatar-fallback { width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: var(--accent-fg); display: grid; place-items: center; font-size: 12px; }
 
-main { position: relative; z-index: 1; max-width: 1100px; margin: 0 auto; padding: 16px; }
+main { position: relative; z-index: 1; max-width: max(1100px, calc(var(--post-width, 720px) + 70px)); margin: 0 auto; padding: 16px; }
 .layout { display: block; }
 .hidden { display: none !important; }
 .muted { color: var(--muted); }
@@ -87,7 +102,7 @@ textarea { width: 100%; resize: vertical; }
 .preview-thumb img, .preview-thumb video { display: block; width: 150px; max-width: 100%; height: 110px; object-fit: cover; border: 1px solid var(--border); border-radius: 6px; }
 .preview-remove { position: absolute; top: 4px; right: 4px; z-index: 2; width: 24px; height: 24px; padding: 0; border: 1px solid rgba(255,255,255,.35); border-radius: 50%; background: rgba(0,0,0,.7); color: #fff; font-size: 16px; line-height: 22px; text-align: center; cursor: pointer; }
 .preview-remove:hover { background: var(--accent); color: var(--accent-fg); }
-#composer { width: 100%; max-width: 720px; margin: 0 auto; }
+#composer { width: 100%; max-width: var(--post-width, 720px); margin: 0 auto; }
 #composer .field > span { text-align: center; }
 #composer .composer-row { justify-content: flex-start; }
 .md-help { margin-left: auto; color: var(--accent); font-size: 13px; white-space: nowrap; }
@@ -95,14 +110,25 @@ textarea { width: 100%; resize: vertical; }
 .composer-links { margin-left: auto; display: grid; gap: 2px; text-align: right; }
 .composer-links .md-help { margin-left: 0; }
 
-.feed { width: 100%; max-width: 720px; margin: 14px auto 0; display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
-.profile-feed { max-width: none; margin-top: 10px; }
+.feed { width: 100%; max-width: var(--post-width, 720px); margin: 14px auto 0; display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.profile-feed { margin-top: 10px; }
+/* The posts panel is the blurred layer between profile wallpaper and posts.
+   Size it to the width setting so that layer does not stay wide. */
+.profile-posts-panel {
+  width: calc(var(--post-width, 720px) + 34px);
+  max-width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+}
 .post { background: var(--card); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .post-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .post-author { font-weight: 600; }
 .badge { display: inline-block; padding: 1px 8px; border-radius: 12px; border: 1px solid var(--ok); color: var(--ok); font-size: 12px; }
 .badge.apply-badge { color: var(--accent); border-color: var(--accent); }
 .post-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.mention, .tag-text, .tag-mention { color: var(--accent); text-decoration: none; }
+.mention:hover, .tag-text:hover, .tag-mention:hover { text-decoration: underline; }
+.tag { color: var(--muted); }
 .image-wrap { position: relative; display: inline-block; max-width: 100%; line-height: 0; }
 .post-image-wrap { margin-top: 10px; }
 .post-image { display: block; max-width: 100%; max-height: 420px; border-radius: 6px; border: 1px solid var(--border); }
@@ -430,7 +456,7 @@ html[data-theme="dark"] .hljs-selector-class { color: #bc8cff; }
 }
 
 .appearance { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 16px; background: rgba(0,0,0,.45); }
-.appearance-box { position: relative; width: min(460px, 100%); max-height: 90vh; overflow: auto; margin: 0; }
+.appearance-box { position: relative; width: min(900px, 100%); max-height: 90vh; overflow: auto; margin: 0; }
 .appearance-close { position: absolute; top: 6px; right: 8px; border: 0; background: none; font-size: 20px; padding: 2px 6px; }
 .appearance-close:hover { border: 0; background: none; }
 .appearance h2 { margin-bottom: 12px; }
@@ -442,6 +468,15 @@ html[data-theme="dark"] .hljs-selector-class { color: #bc8cff; }
 .color-grid input[type="color"] { width: 46px; height: 30px; padding: 2px; }
 .check { display: flex; align-items: center; gap: 8px; font-size: 14px; margin: 10px 0; }
 
+/* Phase 4: left settings / right real-render preview for feed width. */
+.width-section { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 16px; align-items: start; margin: 4px 0 14px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.width-settings .field { margin-bottom: 6px; }
+.width-settings select { width: 100%; max-width: 260px; }
+.width-preview { position: relative; min-height: 110px; overflow: hidden; padding: 8px; border: 1px dashed var(--border); border-radius: 8px; background: var(--bg); }
+.width-scaler { transform-origin: top left; }
+.width-preview .feed { margin-top: 0; }
+.width-sample-actions { display: flex; gap: 14px; margin-top: 10px; }
+
 /* Phones: full-width blocks, just a slightly tighter scale. */
 @media (pointer: coarse), (max-width: 700px) {
   html, body, main { width: 100vw; max-width: none; margin: 0; padding: 0; }
@@ -451,11 +486,17 @@ html[data-theme="dark"] .hljs-selector-class { color: #bc8cff; }
   .brand img { height: 34px; }
   nav { flex: 1 1 100%; width: 100%; min-width: 0; gap: 8px 12px; white-space: normal; overflow: visible; }
   nav a { font-size: 14px; }
+  .top-search { flex: 1 1 100%; }
+  .top-search input { width: 100%; max-width: none; }
   button, input, textarea { font-size: 15px; }
   .md-toolbar button, .small, time, .views-count, .link-btn, .counter { font-size: 13px; }
   #composer, .feed, .post, .panel { width: 100vw; max-width: none; margin-left: 0; margin-right: 0; }
+  /* Width setting still applies to posts on phones: narrow sizes are centred. */
+  #composer, .feed { width: 100%; max-width: min(100%, var(--post-width, 720px)); margin-left: auto; margin-right: auto; }
   /* Nested profile posts sit inside a padded panel, so 100vw there spills out. */
-  .profile-feed, .profile-feed .post { width: 100%; max-width: none; margin-left: 0; margin-right: 0; }
+  .profile-feed { width: 100%; max-width: min(100%, var(--post-width, 720px)); margin-left: auto; margin-right: auto; }
+  .profile-feed .post { width: 100%; max-width: none; margin-left: 0; margin-right: 0; }
+  .profile-posts-panel { width: min(100%, calc(var(--post-width, 720px) + 26px)); max-width: 100%; margin-left: auto; margin-right: auto; }
   /* The comment form is a .panel too: 100vw inside a post widens the whole post. */
   .post .panel, .comments-box .panel { width: 100%; max-width: 100%; margin-left: 0; margin-right: 0; }
   /* Grid items default to min-width:auto, so a wide child can stretch the post anyway. */
@@ -466,6 +507,8 @@ html[data-theme="dark"] .hljs-selector-class { color: #bc8cff; }
   /* The dialog is inside a padded overlay, so it must size to that, not 100vw. */
   .appearance { padding: 8px; }
   .appearance .appearance-box { width: 100%; max-width: 100%; max-height: calc(100vh - 16px); }
+  .width-section { grid-template-columns: minmax(0, 1fr); }
+  .width-preview { min-height: 96px; }
   .post-text { font-size: 15px; }
   h1 { font-size: 20px; }
 }

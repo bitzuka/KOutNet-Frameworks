@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Переход со sp.koutnet.pw</title>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <script>
+    (function () {
+      try {
+        var d = document.documentElement;
+        function crumb(name) {
+          var m = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
+          return m ? m[1] : '';
+        }
+        var shared = null, n = parseInt(crumb('koutnet_look_n'), 10) || 0;
+        if (n > 0 && n <= 3) {
+          var enc = '';
+          for (var j = 0; j < n; j++) enc += crumb('koutnet_look_' + j);
+          if (enc) { try { shared = JSON.parse(decodeURIComponent(enc)); } catch (_) {} }
+        }
+        var look = {};
+        try { look = JSON.parse(localStorage.getItem('koutnet_sp_look') || '{}'); } catch (_) {}
+        if (shared && shared.look && typeof shared.look === 'object') {
+          for (var k in shared.look) {
+            if (Object.prototype.hasOwnProperty.call(shared.look, k)) look[k] = shared.look[k];
+          }
+        }
+        var colors = look.colors && typeof look.colors === 'object' ? look.colors : {};
+        function themeForBg(v) {
+          if (typeof v !== 'string') return '';
+          var s = v.trim(), c = null;
+          var m = /^#?([a-f\d]{3}|[a-f\d]{6})$/i.exec(s);
+          if (m) {
+            var h = m[1];
+            if (h.length === 3) h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
+            c = [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+          } else {
+            var r = /^rgba?\(([^)]+)\)$/i.exec(s);
+            if (r) {
+              var p = r[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+              c = [p[0] || 0, p[1] || 0, p[2] || 0];
+            }
+          }
+          return c ? ((0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255 < 0.45 ? 'dark' : 'light') : '';
+        }
+        var t = themeForBg(colors.bg);
+        if (t !== 'dark' && t !== 'light' && shared) t = shared.theme;
+        if (t !== 'dark' && t !== 'light' && shared) t = shared.derivedTheme;
+        if (t !== 'dark' && t !== 'light') t = localStorage.getItem('koutnet_sp_theme');
+        if (t !== 'dark' && t !== 'light') t = localStorage.getItem('koutnet_sp_look_theme');
+        if (t !== 'dark' && t !== 'light') t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        d.dataset.theme = t;
+        var src = look.wallpaper || (look.wallpaperUrl ? '/api/bg-proxy?url=' + encodeURIComponent(look.wallpaperUrl) : '');
+        if (src) {
+          d.classList.add('has-wallpaper');
+          d.style.setProperty('--sp-bg-image', 'url("' + String(src).replace(/"/g, '%22') + '")');
+        }
+        ['bg', 'fg', 'card', 'border', 'muted', 'accent', 'accent-fg'].forEach(function (k) {
+          if (typeof colors[k] === 'string') d.style.setProperty('--' + k, colors[k]);
+        });
+      } catch (_) { /* браузер запретил localStorage */ }
+    })();
+  </script>
+  <link rel="stylesheet" href="/styles.css?v=postedit11">
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background-color: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, sans-serif; }
+    .go-box { position: relative; z-index: 1; box-sizing: border-box; width: min(620px, calc(100% - 32px)); margin: 24px auto; padding: 24px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; }
+    /* Exactly like the panels on the main page: translucent over a wallpaper. */
+    .has-wallpaper .go-box,
+    .has-wallpaper .go-box .markdown-alert { background: color-mix(in srgb, var(--card) 90%, transparent); backdrop-filter: blur(8px); }
+    /* The same markdown alert as in posts, with a theme-aware red frame. */
+    .go-box .markdown-alert { margin: 0; padding: 14px 16px; border: 1px solid var(--bad); border-left-width: 4px; background: var(--card); color: var(--fg); border-radius: 6px; }
+    .go-box .markdown-alert p { margin: 0 0 8px; overflow-wrap: anywhere; }
+    .go-box .markdown-alert p:last-child { margin-bottom: 0; }
+    .go-box .markdown-alert p:first-child { font-weight: 600; }
+    #goTargetInline { color: var(--accent); }
+    .go-i { color: var(--accent); font-weight: 600; }
+    .go-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+    .go-actions a, .go-actions button { padding: 8px 14px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--fg); font: inherit; text-decoration: none; cursor: pointer; }
+    .go-actions .btn-primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+    .go-actions .btn-primary[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+  </style>
+  <script src="/vendor/markdown-it.min.js"></script>
+  <script src="/vendor/markdown-it-container.min.js"></script>
+  <script src="/vendor/purify.min.js"></script>
+  <script src="/look.js?v=postedit11"></script>
+  <script>KoutnetLook.apply();</script>
+</head>
+<body>
+  <div class="wallpaper" aria-hidden="true"></div>
+  <main class="go-box">
+    <div id="goMarkdown"></div>
+    <div class="go-actions">
+      <a id="goLink" class="btn-primary" rel="noopener noreferrer" aria-disabled="true">перейти</a>
+      <button type="button" id="goCancel">отмена</button>
+    </div>
+  </main>
+  <script>
+    (function () {
+      var value = new URL(location.href).searchParams.get('url') || '';
+      var targetUrl = '';
+      try {
+        var u = new URL(value);
+        if (u.protocol === 'http:' || u.protocol === 'https:') targetUrl = u.href;
+      } catch (_) {}
+
+      var host = document.getElementById('goMarkdown');
+      var text = targetUrl || 'ссылка не указана';
+      if (window.markdownit && window.markdownitContainer && window.DOMPurify) {
+        var md = new window.markdownit({ html: true, linkify: false, breaks: true, typographer: false });
+        // Same alert container as in posts, but without the extra English title:
+        // the required wording stays exactly as specified.
+        md.use(window.markdownitContainer, 'CAUTION', {
+          validate: function (params) { return params.trim().toUpperCase() === 'CAUTION'; },
+          render: function (tokens, idx) {
+            return tokens[idx].nesting === 1
+              ? '<div class="markdown-alert markdown-alert-caution">\n'
+              : '</div>\n';
+          }
+        });
+        var source = [
+          '::: CAUTION',
+          'ПОГОДИТЕ-КА!',
+          '',
+          'это ссылка уводит вас из sp.koutnet.pw, вы ТОЧНО уверены что хотите перейти на <span id="goTargetInline"></span>?',
+          '',
+          '<span class="go-i">[i]</span> KOutNet не имеет никакого отношения к данному ресурсу',
+          ':::'
+        ].join('\n');
+        var safe = window.DOMPurify.sanitize(md.render(source), {
+          USE_PROFILES: { html: true },
+          ADD_TAGS: ['input'],
+          ADD_ATTR: ['target', 'rel', 'id', 'class', 'type', 'checked', 'disabled', 'start', 'aria-label', 'aria-hidden'],
+          FORBID_ATTR: ['style'],
+          FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'form']
+        });
+        host.innerHTML = safe;
+      } else {
+        var box = document.createElement('div');
+        box.className = 'markdown-alert markdown-alert-caution';
+        var lines = [
+          'ПОГОДИТЕ-КА!',
+          'это ссылка уводит вас из sp.koutnet.pw, вы ТОЧНО уверены что хотите перейти на ' + text + '?',
+          '[i] KOutNet не имеет никакого отношения к данному ресурсу'
+        ];
+        lines.forEach(function (line, i) {
+          var p = document.createElement('p');
+          if (i === 2) {
+            var mark = document.createElement('span');
+            mark.className = 'go-i';
+            mark.textContent = '[i]';
+            p.append(mark, document.createTextNode(line.slice(3)));
+          } else {
+            p.textContent = line;
+          }
+          box.append(p);
+        });
+        host.append(box);
+      }
+      var inline = document.getElementById('goTargetInline');
+      if (inline) inline.textContent = text;
+
+      var link = document.getElementById('goLink');
+      if (targetUrl) {
+        link.href = targetUrl;
+        link.removeAttribute('aria-disabled');
+      } else {
+        link.setAttribute('aria-disabled', 'true');
+        link.onclick = function (e) { e.preventDefault(); };
+      }
+      document.getElementById('goCancel').onclick = function () {
+        try {
+          if (document.referrer && new URL(document.referrer).origin === location.origin) history.back();
+          else location.href = '/';
+        } catch (_) { location.href = '/'; }
+      };
+    })();
+  </script>
+</body>
+</html>

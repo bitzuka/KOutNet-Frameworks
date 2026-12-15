@@ -1,0 +1,37 @@
+.kon-cropper {
+  position: fixed; inset: 0; z-index: 1000000; display: grid; place-items: center;
+  padding: 16px; background: rgba(0,0,0,.7); color: var(--fg, #fff);
+}
+.kon-cropper-box {
+  width: min(760px, 100%); max-height: calc(100vh - 32px); overflow: auto;
+  padding: 16px; border: 1px solid var(--border, #555); border-radius: 12px;
+  background: var(--card, #1f1f1f); box-shadow: 0 16px 48px rgba(0,0,0,.5);
+}
+.kon-cropper-title { margin: 0 0 6px; font-size: 18px; }
+.kon-cropper-hint { margin: 0 0 12px; color: var(--muted, #aaa); font-size: 13px; }
+.kon-cropper-stage {
+  width: 100%; height: min(52vh, 460px); min-height: 260px;
+  border-radius: 8px; overflow: hidden; background: #111;
+}
+.kon-cropper-image { display: block; max-width: 100%; max-height: 100%; }
+.kon-cropper-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.kon-cropper-actions button { min-width: 110px; }
+.kon-cropper-actions .btn-primary { font-weight: 700; }
+
+/* Cropper.js itself supplies the crop box; only the outline shape is customized here. */
+.kon-cropper .cropper-view-box { outline: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.55); }
+.kon-cropper .cropper-face { background-color: rgba(255,255,255,.12); }
+.kon-cropper .cropper-dashed { border-color: rgba(255,255,255,.55); opacity: .8; }
+.kon-cropper .cropper-line, .kon-cropper .cropper-center { background-color: rgba(255,255,255,.7); }
+.kon-cropper .cropper-point { background-color: #fff; width: 10px; height: 10px; opacity: .95; }
+.kon-cropper[data-shape="avatar"] .cropper-view-box,
+.kon-cropper[data-shape="avatar"] .cropper-face { border-radius: 50%; }
+.kon-cropper[data-shape="banner"] .cropper-view-box,
+.kon-cropper[data-shape="banner"] .cropper-face { border-radius: 6px; }
+
+@media (pointer: coarse), (max-width: 700px) {
+  .kon-cropper { padding: 8px; }
+  .kon-cropper-box { width: 100%; max-height: calc(100vh - 16px); padding: 12px; }
+  .kon-cropper-stage { height: 46vh; min-height: 220px; }
+  .kon-cropper-actions button { min-width: 0; flex: 1; }
+}

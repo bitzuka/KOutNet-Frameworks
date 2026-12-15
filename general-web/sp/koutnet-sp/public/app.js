@@ -70,6 +70,25 @@ function writeSharedLook(state) {
   return true;
 }
 
+// Phase 4: feed/post width. Seven ordered sizes; a single pixel value drives
+// the feed, composer and preview so what you pick is what you get.
+const POST_WIDTHS = [
+  { id: 'micro',   label: 'микро',             px: 360 },
+  { id: 'small',   label: 'маленький',         px: 460 },
+  { id: 'medium',  label: 'средний',           px: 560 },
+  { id: 'normal',  label: 'обычный',           px: 720 },
+  { id: 'large',   label: 'большой',           px: 860 },
+  { id: 'huge',    label: 'ГИГАНТСКИЙ',        px: 1020 },
+  { id: 'titanic', label: 'БОЛЬШЕ ТИТАНИКА',   px: 1240 }
+];
+function normalizePostWidth(id) {
+  return POST_WIDTHS.some((w) => w.id === id) ? id : 'normal';
+}
+function postWidthPx(id) {
+  const w = POST_WIDTHS.find((x) => x.id === normalizePostWidth(id));
+  return w ? w.px : 720;
+}
+
 let look = loadLook();
 
 const $ = (sel) => document.querySelector(sel);
@@ -138,7 +157,8 @@ function loadLook() {
     wallpaperUrl: typeof d.wallpaperUrl === 'string' ? d.wallpaperUrl : '',
     colors: d.colors && typeof d.colors === 'object' ? d.colors : {},
     auto: d.auto !== false,
-    hideProfileBackgrounds: d.hideProfileBackgrounds === true
+    hideProfileBackgrounds: d.hideProfileBackgrounds === true,
+    postWidth: normalizePostWidth(typeof d.postWidth === 'string' ? d.postWidth : 'normal')
   };
 }
 
@@ -150,6 +170,7 @@ function saveLook() {
   if (!shared.theme) shared.theme = localStorage.getItem('koutnet_sp_theme') || '';
   if (!shared.derivedTheme) shared.derivedTheme = localStorage.getItem('koutnet_sp_look_theme') || '';
   writeSharedLook(shared);
+  void pushColorScheme(); // Phase 2: persist palette server-side, client wins
 }
 
 function bgProxy(url) {
@@ -282,6 +303,9 @@ function sampleImage(src) {
 async function applyLook() {
   const html = document.documentElement;
   const src = wallpaperSource();
+  // Phase 4: one CSS var controls feed/composer width everywhere.
+  html.style.setProperty('--post-width', postWidthPx(look.postWidth) + 'px');
+  html.dataset.postWidth = normalizePostWidth(look.postWidth);
   const colorKeys = ['bg', 'fg', 'card', 'border', 'muted', 'accent', 'accent-fg'];
   const clearColors = () => {
     for (const k of colorKeys) html.style.removeProperty('--' + k);
@@ -378,6 +402,8 @@ function renderWallpaperPreview() {
 }
 
 function fillAppearance() {
+  const widthSel = $('#appearanceWidth');
+  if (widthSel) widthSel.value = normalizePostWidth(look.postWidth);
   const url = $('#wallpaperUrl');
   if (url) url.value = look.wallpaperUrl || '';
   const auto = $('#autoColors');
@@ -399,11 +425,99 @@ function fillAppearance() {
         : 'всё хранится только в этом браузере');
   }
   renderWallpaperPreview();
+  renderWidthPreview();
+}
+
+// Real-render preview: an actual .feed/.post subtree at the chosen pixel width,
+// scaled down to fit the panel so you see the true composition, not a fake bar.
+// The card itself is the latest real SP post (read-only render).
+let previewLatestPost = null;
+let previewLatestLoading = false;
+
+async function loadLatestPostForPreview() {
+  if (previewLatestLoading) return;
+  previewLatestLoading = true;
+  try {
+    const list = await api('/api/posts?limit=1');
+    previewLatestPost = Array.isArray(list) && list.length ? list[0] : null;
+  } catch (_) {
+    previewLatestPost = null;
+  } finally {
+    previewLatestLoading = false;
+    const panel = $('#appearance');
+    if (panel && !panel.classList.contains('hidden')) renderWidthPreview();
+  }
+}
+
+function previewPostNode(p) {
+  const post = el('article', 'post');
+  const head = el('div', 'post-head');
+  if (p.author && p.author.username) {
+    head.append(avatar(p.author, p.author.avatarUrl ? 'avatar-sm' : 'avatar-fallback'));
+    head.append(el('span', 'post-author', p.author.displayName || p.author.username));
+    head.append(el('span', 'muted small', '@' + p.author.username));
+  } else {
+    head.append(el('span', 'post-author', 'удалённый аккаунт'));
+  }
+  const time = el('time', '', formatTime(p.createdAt));
+  time.dateTime = p.createdAt;
+  head.append(time);
+  post.append(head);
+  const body = el('div', 'post-text markdown-body');
+  body.append(renderMarkdown(p.text || ''));
+  post.append(body);
+  const postImages = Array.isArray(p.images) && p.images.length
+    ? p.images : (p.image ? [p.image] : []);
+  const postMedia = Array.isArray(p.media) && p.media.length
+    ? p.media.map((m) => ({
+        name: m.name,
+        type: m.type || 'image',
+        url: m.url || '/api/images/' + m.name
+      }))
+    : postImages.map((name) => ({ name, type: 'image', url: name }));
+  if (postMedia.length) post.append(buildMediaGrid(postMedia, false));
+  const foot = el('div', 'width-sample-actions');
+  const like = el('span', 'muted small');
+  like.append(likeIcon(), document.createTextNode(' ' + (p.likeCount ?? 0)));
+  foot.append(like);
+  foot.append(el('span', 'muted small', 'комментарии ' + (p.commentCount ?? 0)));
+  post.append(foot);
+  return post;
+}
+
+function renderWidthPreview() {
+  const host = $('#widthPreview');
+  if (!host) return;
+  host.replaceChildren();
+  const widthPx = postWidthPx(look.postWidth);
+  const paneW = host.clientWidth || 320;
+  const scale = Math.max(0.15, Math.min(1, (paneW - 16) / widthPx));
+
+  const scaler = el('div', 'width-scaler');
+  scaler.style.width = widthPx + 'px';
+  scaler.style.transform = 'scale(' + scale + ')';
+
+  const feed = el('div', 'feed');
+  feed.style.maxWidth = widthPx + 'px';
+  if (previewLatestPost) {
+    feed.append(previewPostNode(previewLatestPost));
+  } else {
+    const note = el('p', 'muted small', previewLatestLoading ? 'загружаю последний пост…' : 'постов пока нет');
+    feed.append(note);
+    if (!previewLatestLoading) void loadLatestPostForPreview();
+  }
+  scaler.append(feed);
+  host.append(scaler);
+
+  const h = scaler.scrollHeight || 0;
+  if (h) host.style.height = Math.ceil(h * scale + 16) + 'px';
 }
 
 function openAppearance() {
-  fillAppearance();
+  // Always pull the newest post when the panel opens.
+  previewLatestPost = null;
   $('#appearance').classList.remove('hidden');
+  fillAppearance();
 }
 
 function closeAppearance() {
@@ -483,8 +597,20 @@ function initAppearance() {
     if (currentProfile) await applyProfileWallpaper(currentProfile);
   };
 
+  const widthSel = $('#appearanceWidth');
+  if (widthSel) widthSel.onchange = async () => {
+    look.postWidth = normalizePostWidth(widthSel.value);
+    saveLook();
+    await applyLook();
+    fillAppearance();
+    void pushPostWidth(); // Phase 4: persist + sync across devices
+  };
+  window.addEventListener('resize', () => {
+    if (!$('#appearance').classList.contains('hidden')) renderWidthPreview();
+  });
+
   $('#appearanceReset').onclick = async () => {
-    look = { wallpaper: '', wallpaperUrl: '', colors: {}, auto: true, hideProfileBackgrounds: false };
+    look = { wallpaper: '', wallpaperUrl: '', colors: {}, auto: true, hideProfileBackgrounds: false, postWidth: 'normal' };
     localStorage.removeItem(LOOK_KEY);
     localStorage.removeItem('koutnet_sp_theme');
     localStorage.removeItem('koutnet_sp_look_theme');
@@ -938,10 +1064,99 @@ function externalInterstitial(href) {
   return '/go.html?url=' + encodeURIComponent(u.href);
 }
 
+// Phase 3: custom tag/mention syntax, rendered client-side AFTER sanitize so
+// markdown can never turn our links into markup. Boundary is whitespace; a tag
+// owns an inner `@nick` via the `!` separator (`#!@nick<Text>`), and the link
+// points at the tag text, not the mention.
+const TAG_BODY_RE = /^[A-Za-z0-9\u0400-\u04FF!@#$%^&*()_+=\-<>]+$/;
+const NICK_HEAD_RE = /^[A-Za-z0-9_\u0400-\u04FF.\-]+/;
+function tagTokenize(s) {
+  const tags = [];
+  const tagRe = /#(\S+)/g;
+  let m;
+  while ((m = tagRe.exec(s)) !== null) {
+    if (!TAG_BODY_RE.test(m[1])) continue;
+    tags.push({ start: m.index, end: m.index + m[0].length, body: m[1] });
+  }
+  const inside = (pos) => tags.some((t) => pos >= t.start && pos < t.end);
+  const men = [];
+  const menRe = /@([A-Za-z0-9_\u0400-\u04FF.\-]+)/g;
+  while ((m = menRe.exec(s)) !== null) {
+    if (!inside(m.index)) men.push({ start: m.index, end: m.index + m[0].length, nick: m[1] });
+  }
+  const events = [
+    ...tags.map((t) => ({ ...t, kind: 'tag' })),
+    ...men.map((x) => ({ ...x, kind: 'mention' }))
+  ].sort((a, b) => a.start - b.start);
+  const out = [];
+  let last = 0;
+  for (const ev of events) {
+    if (ev.start < last) continue;
+    if (ev.start > last) out.push({ type: 'text', value: s.slice(last, ev.start) });
+    if (ev.kind === 'mention') {
+      out.push({ type: 'mention', nick: ev.nick });
+    } else {
+      let rest = ev.body;
+      let mention = null;
+      if (rest.startsWith('!@') || rest.startsWith('@')) {
+        const after = rest.startsWith('!@') ? rest.slice(2) : rest.slice(1);
+        const mm = NICK_HEAD_RE.exec(after);
+        if (mm) { mention = mm[1]; rest = after.slice(mm[1].length); }
+      }
+      if (rest.startsWith('!')) rest = rest.slice(1);
+      out.push({ type: 'tag', mention, text: rest || ev.body });
+    }
+    last = ev.end;
+  }
+  if (last < s.length) out.push({ type: 'text', value: s.slice(last) });
+  return out;
+}
+function linkifyTags(root) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      const p = node.parentElement;
+      if (!p || p.closest('a, code, pre, script, style')) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    }
+  });
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes) {
+    const parts = tagTokenize(node.nodeValue || '');
+    if (!parts.some((t) => t.type !== 'text')) continue;
+    const frag = document.createDocumentFragment();
+    for (const tok of parts) {
+      if (tok.type === 'text') { frag.append(document.createTextNode(tok.value)); continue; }
+      if (tok.type === 'mention') {
+        const a = el('a', 'mention', '@' + tok.nick);
+        a.href = '/u/' + encodeURIComponent(tok.nick);
+        a.onclick = (e) => { e.preventDefault(); showProfile(tok.nick); };
+        frag.append(a);
+        continue;
+      }
+      const span = el('span', 'tag');
+      span.append(document.createTextNode('#'));
+      if (tok.mention) {
+        const ma = el('a', 'tag-mention', '@' + tok.mention);
+        ma.href = '/u/' + encodeURIComponent(tok.mention);
+        ma.onclick = (e) => { e.preventDefault(); showProfile(tok.mention); };
+        span.append(ma);
+      }
+      const ta = el('a', 'tag-text', tok.text);
+      ta.href = '/?tag=' + encodeURIComponent(tok.text);
+      ta.onclick = (e) => { e.preventDefault(); applyFeedSearch('', tok.text); };
+      span.append(ta);
+      frag.append(span);
+    }
+    node.parentNode.replaceChild(frag, node);
+  }
+}
+
 function renderMarkdown(text) {
   if (!md || !window.DOMPurify) {
     const plain = el('div', 'post-text');
     plain.textContent = text;
+    linkifyTags(plain);
     return plain;
   }
 
@@ -986,6 +1201,7 @@ function renderMarkdown(text) {
     pre.append(btn);
   });
 
+  linkifyTags(tpl.content);
   return tpl.content;
 }
 
@@ -1133,6 +1349,9 @@ function makeComment(c, all, onReply, onLike, onDelete) {
   like.title = c.likedByMe ? 'Убрать лайк' : 'Поставить лайк';
   like.onclick = () => onLike(c, like);
   foot.append(reply, like);
+  if (me && c.userId && c.userId !== me.id) {
+    foot.append(reportLink('comment', c.id, c.userId));
+  }
   if (onDelete && me && c.userId && c.userId === me.id) {
     foot.append(trashButton('Удалить свой комментарий', () => onDelete(c)));
   }
@@ -1511,23 +1730,53 @@ function makePost(p) {
         .then(() => { box.remove(); toast('Пост удалён.'); })
         .catch((e) => { toast(e.message); if (btn) btn.disabled = false; });
     }));
+  } else if (me) {
+    actions.append(reportLink('post', p.id, p.author?.id || ''));
   }
   box.append(foot, highlight, comments);
   registerPostView(box, p.id);
   return box;
 }
 
+// Phase 3: feed search. `feedQuery` is free text, `feedTag` is a hashtag
+// filter set by clicking a rendered tag. Both are reflected in the URL.
+let feedQuery = '';
+let feedTag = '';
 async function loadPosts() {
   closeHoverCard();
   const host = $('#posts');
   try {
-    const list = await api('/api/posts?limit=50');
+    let qs = '/api/posts?limit=50';
+    if (feedQuery) qs += '&q=' + encodeURIComponent(feedQuery);
+    if (feedTag) qs += '&tag=' + encodeURIComponent(feedTag);
+    const list = await api(qs);
     host.replaceChildren();
-    if (!list.length) host.append(el('p', 'empty', 'Пока тихо. Напишите первый пост.'));
+    if (feedQuery || feedTag) {
+      const what = feedTag ? ('#' + feedTag) : ('«' + feedQuery + '»');
+      const bar = el('div', 'feed-search-status');
+      bar.append(el('span', 'muted small', 'поиск: ' + what + ' · найдено ' + list.length));
+      const clear = el('button', 'link-btn', 'сбросить');
+      clear.onclick = () => applyFeedSearch('', '');
+      bar.append(clear);
+      host.append(bar);
+    }
+    if (!list.length) host.append(el('p', 'empty', 'Ничего не найдено.'));
     else list.forEach((p) => host.append(makePost(p)));
   } catch (e) {
     host.replaceChildren(el('p', 'empty', e.message));
   }
+}
+function applyFeedSearch(q, tag) {
+  feedQuery = String(q || '').trim();
+  feedTag = String(tag || '').trim();
+  const input = $('#feedSearchInput');
+  if (input) input.value = feedQuery;
+  const params = new URLSearchParams();
+  if (feedQuery) params.set('q', feedQuery);
+  if (feedTag) params.set('tag', feedTag);
+  const next = '/' + (params.toString() ? '?' + params.toString() : '');
+  try { history.replaceState({ tab: 'feed' }, '', next); } catch (_) {}
+  setTab('feed', '');
 }
 
 // ---- profile and activity: tasks markup, tasks data ----
@@ -1626,6 +1875,11 @@ function renderProfile(p) {
   if (p.createdAt) {
     body.append(el('p', 'muted small', 'На сайте с ' + p.createdAt.slice(0, 10).split('-').reverse().join('.')));
   }
+  if (!own && me && p.id) {
+    const row = el('div', 'profile-report');
+    row.append(reportLink('user', p.id, p.id));
+    body.append(row);
+  }
   section.append(body);
   host.append(section);
 
@@ -1706,7 +1960,7 @@ function renderProfile(p) {
 
 function renderProfilePosts(p) {
   const seq = ++profilePostsSeq;
-  const panel = el('section', 'panel');
+  const panel = el('section', 'panel profile-posts-panel');
   const title = el('h2', 'thread-title', 'Посты');
   const feed = el('div', 'feed profile-feed');
   feed.append(el('p', 'muted small', 'Загрузка постов…'));
@@ -2172,6 +2426,198 @@ function watchSharedLook() {
   }, 1500);
 }
 
+// Phase 2: palette persistence in shared PostgreSQL. Client wins; server never
+// forces. 7 color keys synced; wallpaper/obyi stay local, not in PG.
+const SYNC_KEYS = ['bg', 'fg', 'card', 'border', 'muted', 'accent', 'accent-fg'];
+function currentScheme() {
+  const cs = getComputedStyle(document.documentElement);
+  const out = {};
+  for (const k of SYNC_KEYS) {
+    const v = ((look.colors && look.colors[k]) || cs.getPropertyValue('--' + k).trim() || '').trim();
+    if (v) out[k] = v;
+  }
+  return out;
+}
+async function pushColorScheme() {
+  if (!token) return;
+  try {
+    const scheme = currentScheme();
+    const hasManual = Object.keys(look.colors || {}).some((k) => SYNC_KEYS.includes(k));
+    await api('/api/prefs/color-scheme', {
+      method: 'PUT',
+      body: { scheme, auto: look.auto !== false, source: hasManual ? 'manual' : 'auto' }
+    });
+  } catch (_) { /* offline / not ready; local still wins */ }
+}
+async function syncColorSchemeFromServer() {
+  if (!token) return;
+  try {
+    const data = await api('/api/prefs/color-scheme');
+    const local = (look.colors && typeof look.colors === 'object') ? look.colors : {};
+    const server = (data && data.scheme && typeof data.scheme === 'object') ? data.scheme : {};
+    const serverHas = Object.keys(server).some((k) => SYNC_KEYS.includes(k));
+    const localHas = Object.keys(local).some((k) => SYNC_KEYS.includes(k));
+    // client wins: local explicitly-set keys override server; fill missing from server
+    look.colors = { ...server, ...local };
+    if (data && typeof data.auto === 'boolean') look.auto = data.auto;
+    saveLook();
+    await applyLook();
+    // one-time migration: server empty + we have local palette -> push it up
+    if (!serverHas && localHas) await pushColorScheme();
+  } catch (_) { /* keep local; offline */ }
+}
+
+// Phase 4: feed width persistence/sync. Client wins: a width explicitly set in
+// this browser overrides the server; otherwise the server value is adopted.
+async function pushPostWidth() {
+  if (!token) return;
+  try {
+    await api('/api/prefs/post-width', { method: 'PUT', body: { width: normalizePostWidth(look.postWidth) } });
+  } catch (_) { /* offline / not ready; local still wins */ }
+}
+async function syncPostWidthFromServer() {
+  if (!token) return;
+  try {
+    const data = await api('/api/prefs/post-width');
+    let raw = {};
+    try { raw = JSON.parse(localStorage.getItem(LOOK_KEY) || '{}'); } catch (_) {}
+    const localSet = typeof raw.postWidth === 'string';
+    const serverSet = data && data.source === 'server' && typeof data.width === 'string';
+    if (localSet) {
+      look.postWidth = normalizePostWidth(raw.postWidth);
+      if (serverSet && data.width !== look.postWidth) void pushPostWidth(); // local wins, migrate up
+    } else if (serverSet) {
+      look.postWidth = normalizePostWidth(data.width);
+    }
+    try { localStorage.setItem(LOOK_KEY, JSON.stringify(look)); } catch (_) {}
+    await applyLook();
+  } catch (_) { /* keep local; offline */ }
+}
+
+// Phase 3: notifications (bell + panel + global mute switch).
+let notifData = { items: [], unread: 0, muted: false };
+function renderNotifList() {
+  const host = $('#notifList');
+  if (!host) return;
+  host.replaceChildren();
+  if (!notifData.items.length) {
+    host.append(el('p', 'muted small', 'пока нет уведомлений'));
+    return;
+  }
+  for (const n of notifData.items) {
+    const it = el('div', 'notif-item' + (n.read ? '' : ' unread'));
+    const what = n.type === 'warn' ? 'предупреждение' : (n.type === 'mention' ? 'упоминание' : n.type);
+    it.append(el('div', '', what + (n.fromName ? ' - ' + n.fromName : '')));
+    if (n.text) it.append(el('div', 'muted small', n.text));
+    const meta = el('div', 'notif-meta', formatTime(n.createdAt));
+    it.append(meta);
+    host.append(it);
+  }
+}
+async function loadNotifications() {
+  if (!me) return;
+  try {
+    notifData = await api('/api/notifications');
+    const btn = $('#notifBtn');
+    if (btn) btn.classList.remove('hidden');
+    const count = $('#notifCount');
+    if (count) {
+      count.textContent = String(notifData.unread || 0);
+      count.classList.toggle('hidden', !notifData.unread);
+    }
+    const muted = $('#notifMuted');
+    if (muted) muted.checked = !!notifData.muted;
+    renderNotifList();
+  } catch (_) { /* offline */ }
+}
+async function markNotificationsRead() {
+  if (!notifData.unread) return;
+  try {
+    await api('/api/notifications/read', { method: 'POST', body: {} });
+    notifData.items.forEach((n) => { n.read = true; });
+    notifData.unread = 0;
+    const count = $('#notifCount');
+    if (count) count.classList.add('hidden');
+    renderNotifList();
+  } catch (_) { /* ignore */ }
+}
+function initNotifications() {
+  const btn = $('#notifBtn');
+  const panel = $('#notifPanel');
+  if (!btn || !panel) return;
+  btn.onclick = () => {
+    panel.classList.toggle('hidden');
+    if (!panel.classList.contains('hidden')) {
+      renderNotifList();
+      void markNotificationsRead();
+    }
+  };
+  const close = $('#notifClose');
+  if (close) close.onclick = () => panel.classList.add('hidden');
+  const muted = $('#notifMuted');
+  if (muted) muted.onchange = async () => {
+    try {
+      await api('/api/notifications/settings', { method: 'PUT', body: { muted: muted.checked } });
+      toast(muted.checked ? 'уведомления отключены' : 'уведомления включены');
+    } catch (e) { toast(e.message); }
+  };
+  if (me) loadNotifications();
+}
+
+// Phase 3: report dialog. Text + acknowledgement are required and re-checked
+// server-side every time; the block warning is always visible.
+let reportTarget = null;
+function openReport(targetType, targetId, targetUserId) {
+  if (!me) return toast('Сначала войдите через Tasks.');
+  reportTarget = { targetType, targetId, targetUserId: targetUserId || '' };
+  const reason = $('#reportReason');
+  const text = $('#reportText');
+  const confirm = $('#reportConfirm');
+  if (reason) reason.value = '';
+  if (text) text.value = '';
+  if (confirm) confirm.checked = false;
+  $('#reportModal').classList.remove('hidden');
+}
+function closeReport() {
+  $('#reportModal').classList.add('hidden');
+  reportTarget = null;
+}
+function reportLink(targetType, targetId, targetUserId) {
+  const b = el('button', 'link-btn report-btn', 'пожаловаться');
+  b.onclick = () => openReport(targetType, targetId, targetUserId);
+  return b;
+}
+function initReports() {
+  const modal = $('#reportModal');
+  if (!modal) return;
+  const close = () => closeReport();
+  $('#reportClose').onclick = close;
+  $('#reportCancel').onclick = close;
+  modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  $('#reportSend').onclick = async () => {
+    if (!reportTarget) return;
+    const reason = $('#reportReason').value;
+    const text = $('#reportText').value.trim();
+    const confirm = $('#reportConfirm').checked;
+    if (!reason) return toast('Выберите причину.');
+    if (!text) return toast('Опишите нарушение.');
+    if (!confirm) return toast('Подтвердите добросовестность жалобы.');
+    const btn = $('#reportSend');
+    btn.disabled = true;
+    try {
+      await api('/api/reports', {
+        method: 'POST',
+        body: { ...reportTarget, reason, text, confirm: true }
+      });
+      toast('Жалоба отправлена модерации.');
+      close();
+    } catch (e) {
+      toast(e.message);
+    } finally { btn.disabled = false; }
+  };
+}
+
 async function init() {
   initTheme();
   watchWallpaper();
@@ -2205,10 +2651,27 @@ async function init() {
     }
   }
 
+  if (token) await syncColorSchemeFromServer(); // Phase 2: pull server palette + one-time migration
+  if (token) await syncPostWidthFromServer(); // Phase 4: pull/seed feed width
+
   $('#loginBox').classList.toggle('hidden', !!me);
   $('#layout').classList.toggle('hidden', !me);
   $('#loginLink').href = TASKS + '/sp-login.html?back=' + encodeURIComponent(location.origin + '/');
   renderUser();
+
+  // Phase 3: seed search from URL (?q= / ?tag=) and wire the header form.
+  const initialParams = new URLSearchParams(location.search);
+  feedQuery = (initialParams.get('q') || '').trim();
+  feedTag = (initialParams.get('tag') || '').trim();
+  const searchInput = $('#feedSearchInput');
+  if (searchInput) searchInput.value = feedQuery;
+  const searchForm = $('#feedSearch');
+  if (searchForm) searchForm.onsubmit = (e) => {
+    e.preventDefault();
+    applyFeedSearch(searchInput ? searchInput.value : '', '');
+  };
+  initNotifications();
+  initReports();
 
   $('#brandLink').onclick = (e) => {
     e.preventDefault();

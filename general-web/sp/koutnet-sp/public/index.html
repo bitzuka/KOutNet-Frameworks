@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>SP — KOutNet</title>
+  <title>ShitPosting KOutNet ヾ(≧▽≦*)o</title>
   <link rel="icon" href="/favicon.ico" sizes="any">
   <script>
     (function () {
@@ -79,6 +79,11 @@
       <a href="https://koutnet.pw/" data-external>главная</a>
       <a href="https://tasks.koutnet.pw/" data-external>задачи</a>
     </nav>
+    <form id="feedSearch" class="top-search" role="search">
+      <input id="feedSearchInput" type="search" placeholder="поиск по постам" aria-label="поиск по постам" autocomplete="off">
+      <button type="submit">найти</button>
+    </form>
+    <button type="button" id="notifBtn" class="notif-btn hidden" title="уведомления" aria-label="уведомления"><img class="notif-icon" src="/kolokol.png?v=kolokol1" alt=""><span id="notifCount" class="notif-count hidden"></span></button>
     <div class="controls" id="userBox"></div>
   </header>
 
@@ -132,10 +137,73 @@
     </div>
   </main>
 
+  <div id="notifPanel" class="notif-panel panel hidden" role="dialog" aria-label="уведомления">
+    <div class="notif-head">
+      <strong>уведомления</strong>
+      <button type="button" id="notifClose" class="link-btn">закрыть</button>
+    </div>
+    <label class="check"><input type="checkbox" id="notifMuted"> не беспокоить — отключить уведомления</label>
+    <div id="notifList" class="notif-list"></div>
+  </div>
+
+  <div id="reportModal" class="appearance hidden" role="dialog" aria-label="жалоба">
+    <div class="appearance-box panel report-box">
+      <button type="button" id="reportClose" class="appearance-close" title="Закрыть">×</button>
+      <h2>пожаловаться</h2>
+      <label class="field">
+        <span>причина</span>
+        <select id="reportReason">
+          <option value="">выберите причину</option>
+          <option>спам</option>
+          <option>оскорбления</option>
+          <option>травля</option>
+          <option>ненависть</option>
+          <option>угрозы</option>
+          <option>мошенничество</option>
+          <option>самоповреждение</option>
+          <option>сексуальный контент</option>
+          <option>насилие</option>
+          <option>личные данные</option>
+          <option>выдача себя за другого</option>
+          <option>нарушение авторских прав</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>что произошло (обязательно)</span>
+        <textarea id="reportText" rows="4" maxlength="2000"></textarea>
+      </label>
+      <label class="check"><input type="checkbox" id="reportConfirm"> подтверждаю, что жалоба добросовестная и не является злоупотреблением</label>
+      <p class="muted small">За ложные обвинения, ложные юридические запросы/DMCA, выдачу себя за правообладателя или пострадавшего аккаунт может быть заблокирован.</p>
+      <div class="appearance-row">
+        <button type="button" id="reportSend" class="btn-primary">отправить</button>
+        <button type="button" id="reportCancel">отмена</button>
+      </div>
+    </div>
+  </div>
+
   <div id="appearance" class="appearance hidden" role="dialog" aria-label="оформление">
     <div class="appearance-box panel">
       <button type="button" id="appearanceClose" class="appearance-close" title="Закрыть">×</button>
       <h2>оформление</h2>
+
+      <div class="width-section">
+        <div class="width-settings">
+          <label class="field">
+            <span>размер ленты</span>
+            <select id="appearanceWidth">
+              <option value="micro">микро</option>
+              <option value="small">маленький</option>
+              <option value="medium">средний</option>
+              <option value="normal" selected>обычный</option>
+              <option value="large">большой</option>
+              <option value="huge">ГИГАНТСКИЙ</option>
+              <option value="titanic">БОЛЬШЕ ТИТАНИКА</option>
+            </select>
+          </label>
+          <p class="muted small">ЭТОТ НАСТРОЙКА-ИНАТОР ДЕЛАТЬ ПОСТЫ [ШИРОКО] ИЛИ [УЗКО] В ЗАВИСИМОСТИ ОТ ТОГО ЧТО ТЫ ВЫБРАЛ!</p>
+        </div>
+        <div class="width-preview" id="widthPreview" aria-hidden="true"></div>
+      </div>
 
       <label class="field">
         <span>свои обои (файл)</span>
@@ -162,6 +230,7 @@
         <label>текст <input type="color" data-color="fg"></label>
         <label>карточки <input type="color" data-color="card"></label>
         <label>граница <input type="color" data-color="border"></label>
+        <label>приглушённый <input type="color" data-color="muted"></label>
         <label>акцент <input type="color" data-color="accent"></label>
         <label>текст на акценте <input type="color" data-color="accent-fg"></label>
       </div>
