@@ -1,0 +1,33 @@
+<div class="toolbar">
+  <input type="search" [ngModel]="search()" (ngModelChange)="search.set($event); page.set(1)"
+         [placeholder]="i18n.t('search')">
+  <select [ngModel]="role()" (ngModelChange)="setRole($event)">
+    <option value="">{{ i18n.t('all_roles') }}</option>
+    <option *ngFor="let r of roles()" [value]="r">{{ i18n.t('role_' + r) }}</option>
+  </select>
+  <select *ngIf="categories().length" [ngModel]="category()" (ngModelChange)="setCategory($event)">
+    <option value="">{{ i18n.t('all_categories') }}</option>
+    <option *ngFor="let c of categories()" [value]="c">{{ c }}</option>
+  </select>
+  <select *ngIf="subcategories().length" [ngModel]="subcategory()" (ngModelChange)="setSubcategory($event)">
+    <option value="">{{ i18n.t('all_subcategories') }}</option>
+    <option *ngFor="let s of subcategories()" [value]="s">{{ s }}</option>
+  </select>
+  <select [ngModel]="sort()" (ngModelChange)="sort.set($event)">
+    <option value="updated">{{ i18n.t('sort_updated') }}</option>
+    <option value="difficulty">{{ i18n.t('sort_difficulty') }}</option>
+    <option value="title">{{ i18n.t('sort_title') }}</option>
+  </select>
+</div>
+
+<div class="grid">
+  <app-task-card *ngFor="let t of paged()" [task]="t"></app-task-card>
+</div>
+
+<p *ngIf="!paged().length" class="empty">{{ i18n.t('empty') }}</p>
+
+<nav class="pagination" *ngIf="totalPages() > 1">
+  <button (click)="page.set(page() - 1)" [disabled]="page() === 1">{{ i18n.t('prev') }}</button>
+  <button *ngFor="let p of pages()" (click)="page.set(p)" [class.active]="p === page()">{{ p }}</button>
+  <button (click)="page.set(page() + 1)" [disabled]="page() === totalPages()">{{ i18n.t('next') }}</button>
+</nav>

@@ -24,3 +24,8 @@ credentials.*
 secrets.*
 
 general-web/web-chats/telegram-tt/
+
+# Built front-end output is not source
+general-web/tasks/koutnet-tasks/index.html
+general-web/tasks/koutnet-tasks/main-*.js
+general-web/tasks/koutnet-tasks/styles-*.css

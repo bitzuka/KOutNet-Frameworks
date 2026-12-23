@@ -1,0 +1,20 @@
+<h1>{{ i18n.t('nav_start') }}</h1>
+<p class="muted">{{ i18n.t('start_hint') }}</p>
+
+<ol class="steps">
+  <li *ngFor="let s of steps">
+    <h3>{{ i18n.t(s.t) }}</h3>
+    <p>{{ i18n.t(s.d) }}</p>
+    <a *ngIf="s.href" [href]="s.href" target="_blank" rel="noopener">{{ i18n.t(s.l || '') }}</a>
+  </li>
+</ol>
+
+<h2>{{ i18n.t('first_tasks') }}</h2>
+<section *ngFor="let g of groups()">
+  <h3 class="ms-title">{{ g.milestone }} <span class="muted">({{ g.tasks.length }})</span></h3>
+  <div class="grid">
+    <app-task-card *ngFor="let t of g.tasks" [task]="t"></app-task-card>
+  </div>
+</section>
+
+<p *ngIf="!groups().length" class="empty">{{ i18n.t('empty') }}</p>

@@ -5,6 +5,10 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, unlinkS
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { lookup } from 'node:dns/promises';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
+import pg from 'pg';
+import { parseTags } from './tagParser.mjs';
 
 const PORT = 3101;
 const DATA = process.env.KOUTNET_SP_DIR || '/var/lib/koutnet-sp';
@@ -27,9 +31,50 @@ const VIEW_TTL = 24 * 3600 * 1000;
 const VIEW_LIMIT = 5000;
 mkdirSync(UPLOADS, { recursive: true });
 
+// Phase 2: shared PostgreSQL. Peer auth on local socket by default (no secret);
+// KOUTNET_PG_URL overrides. Never log connection secrets.
+const PG_URL = process.env.KOUTNET_PG_URL || '';
+const pool = PG_URL
+  ? new pg.Pool({ connectionString: PG_URL, max: 5 })
+  : new pg.Pool({
+      host: process.env.KOUTNET_PG_HOST || '/var/run/postgresql',
+      database: process.env.KOUTNET_PG_DB || 'koutnet',
+      user: process.env.KOUTNET_PG_USER || 'koutnet-sp',
+      max: 5
+    });
+
+// User color scheme. App has exactly 7 CSS vars; sync all 7.
+// Wallpaper/obyi stay local and are never stored in PostgreSQL.
+const PALETTE_KEYS = ['bg', 'fg', 'card', 'border', 'muted', 'accent', 'accent-fg'];
+// app.js has exactly 7 color keys; sync all 7. Wallpaper/obyi stay local, never in PG.
+const SYNC_KEYS = PALETTE_KEYS.slice();
+const COLOR_RE = /^(#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)|rgba\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*(0|1|0?\.\d+)\s*\))$/;
+function sanitizeScheme(input) {
+  const src = input && typeof input === 'object' ? input : {};
+  const out = {};
+  for (const k of SYNC_KEYS) {
+    if (typeof src[k] === 'string' && COLOR_RE.test(src[k].trim())) out[k] = src[k].trim();
+  }
+  return out;
+}
+
+// Phase 4: feed width. 7 ordered sizes; stored as an enum, never as raw CSS.
+const POST_WIDTHS = ['micro', 'small', 'medium', 'normal', 'large', 'huge', 'titanic'];
+function sanitizePostWidth(v) {
+  return POST_WIDTHS.includes(v) ? v : 'normal';
+}
+
 const hash = (s) => createHash('sha256').update(s).digest('hex');
-const readJson = (file, fallback) => {
-  try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return fallback; }
+// Fix #3: never silently treat a missing/corrupt store as empty and then overwrite it.
+// - missing file -> fallback (nothing to lose)
+// - read error (e.g. EACCES) -> throw, do not write
+// - corrupt JSON -> throw, leave the file untouched, never wipe it
+const readJson = (file, fallback, label = 'store') => {
+  let raw;
+  try { raw = readFileSync(file, 'utf8'); }
+  catch (e) { if (e && e.code === 'ENOENT') return fallback; throw e; }
+  try { return JSON.parse(raw); }
+  catch (e) { throw new Error(label + ' is corrupt; refusing to read or overwrite it. ' + e.message); }
 };
 const atomicWrite = (file, data) => {
   const tmp = file + '.tmp';
@@ -38,9 +83,9 @@ const atomicWrite = (file, data) => {
 };
 const clean = (s, max) =>
   String(s ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim().slice(0, max);
-const readSessions = () => readJson(SESSIONS, { sessions: [] }).sessions ?? [];
+const readSessions = () => readJson(SESSIONS, { sessions: [] }, 'sessions').sessions ?? [];
 const writeSessions = (s) => atomicWrite(SESSIONS, { sessions: s });
-const readPosts = () => readJson(POSTS, []);
+const readPosts = () => readJson(POSTS, [], 'posts');
 const writePosts = (p) => atomicWrite(POSTS, p);
 const reactions = (post, userId) => {
   const likes = Array.isArray(post.likes) ? post.likes : [];
@@ -96,11 +141,20 @@ const countView = (post, key) => {
   return { id: post.id, views: Number(post.views) || 0, counted };
 };
 
+// Behind Caddy on 127.0.0.1, req.socket.remoteAddress is always localhost.
+// Use the real client IP Caddy forwards for per-IP keys/limits (fix #2/#8).
+const clientIp = (req) => {
+  const xff = req.headers['x-forwarded-for'];
+  if (xff) return String(xff).split(',')[0].trim();
+  const xri = req.headers['x-real-ip'];
+  if (xri) return String(xri).trim();
+  return String(req.socket.remoteAddress ?? '');
+};
 const viewerKey = (req, me) => {
   if (me) return 'u:' + me.userId;
   const h = String(req.headers['x-sp-viewer'] ?? '');
   if (/^[A-Za-z0-9_-]{16,80}$/.test(h)) return 'v:' + h;
-  return 'ip:' + hash(String(req.socket.remoteAddress ?? '') + '|' + String(req.headers['user-agent'] ?? ''));
+  return 'ip:' + hash(clientIp(req) + '|' + String(req.headers['user-agent'] ?? ''));
 };
 const send = (res, code, obj) => {
   res.writeHead(code, {
@@ -111,7 +165,11 @@ const send = (res, code, obj) => {
   res.end(JSON.stringify(obj));
 };
 const sendImage = (res, buf, ext) => {
-  const types = { webp: 'image/webp', jpg: 'image/jpeg', png: 'image/png' };
+  // Fix #1: GIF + video attachments are accepted on upload; serve them with correct types.
+  const types = {
+    webp: 'image/webp', jpg: 'image/jpeg', png: 'image/png',
+    gif: 'image/gif', mp4: 'video/mp4', webm: 'video/webm'
+  };
   res.writeHead(200, {
     'Content-Type': types[ext] ?? 'application/octet-stream',
     'Cache-Control': 'public, max-age=86400',
@@ -324,6 +382,50 @@ const validateProxyUrl = async (raw) => {
   return u;
 };
 
+// Fix #6: close DNS-rebinding/TOCTOU. Resolve once, validate the exact address we
+// will use, then connect to that pinned IP via a custom `lookup`. Original
+// Host header + TLS SNI are preserved; no second DNS resolution happens.
+async function pinnedFetch(u, { headers = {}, signal, maxBytes } = {}) {
+  const host = u.hostname.replace(/^\[|\]$/g, '');
+  const addresses = await lookup(host, { all: true });
+  if (!addresses.length) throw new Error('dns');
+  const safe = addresses.filter((a) => !isPrivateIp(a.address));
+  if (!safe.length) throw new Error('private');
+  const pinned = safe[0];
+  const family = (pinned.family === 6 || pinned.address.includes(':')) ? 6 : 4;
+  const isHttps = u.protocol === 'https:';
+  const lib = isHttps ? httpsRequest : httpRequest;
+  const port = u.port ? Number(u.port) : (isHttps ? 443 : 80);
+  return await new Promise((resolve, reject) => {
+    const req = lib({
+      protocol: u.protocol,
+      hostname: host,
+      port,
+      path: (u.pathname || '/') + (u.search || ''),
+      method: 'GET',
+      headers: { ...headers, Host: u.host },
+      servername: host,
+      lookup: (_h, _o, cb) => cb(null, pinned.address, family),
+      signal
+    }, (res) => {
+      const chunks = [];
+      let size = 0;
+      let tooBig = false;
+      res.on('data', (c) => {
+        if (tooBig) return;
+        size += c.length;
+        if (size > maxBytes) { tooBig = true; res.destroy(); req.destroy(); reject(new Error('too big')); return; }
+        chunks.push(c);
+      });
+      res.on('end', () => { if (!tooBig) resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }); });
+      res.on('error', (e) => { if (!tooBig) reject(e); });
+      res.on('aborted', () => { if (!tooBig) reject(new Error('aborted')); });
+    });
+    req.on('error', (e) => reject(e));
+    req.end();
+  });
+}
+
 const sessionUser = (req) => {
   const m = /^Bearer (.+)$/.exec(req.headers.authorization ?? '');
   if (!m) return null;
@@ -430,7 +532,7 @@ createServer(async (req, res) => {
     // Same-origin proxy for user wallpapers: the browser can sample colors
     // without CORS, while private addresses and non-images are refused.
     if (p === '/api/bg-proxy' && req.method === 'GET') {
-      if (limited('bg:' + (req.socket.remoteAddress || ''), 30, 60000)) {
+      if (limited('bg:' + clientIp(req), 30, 60000)) {
         return send(res, 429, { error: 'Слишком много запросов к фонам.' });
       }
       let current = await validateProxyUrl(url.searchParams.get('url') || '');
@@ -439,45 +541,38 @@ createServer(async (req, res) => {
       const timeout = setTimeout(() => controller.abort(), 10000);
       try {
         for (let hops = 0; hops < 4; hops++) {
-          const r = await fetch(current, {
-            redirect: 'manual',
-            signal: controller.signal,
-            headers: {
-              Accept: 'image/avif,image/webp,image/png,image/jpeg,image/gif',
-              'User-Agent': 'KoutNet-SP/1.0'
-            }
-          });
+          let r;
+          try {
+            r = await pinnedFetch(current, {
+              signal: controller.signal,
+              headers: { Accept: 'image/avif,image/webp,image/png,image/jpeg,image/gif', 'User-Agent': 'KoutNet-SP/1.0' },
+              maxBytes: BG_PROXY_MAX
+            });
+          } catch (e) {
+            if (e && e.message === 'too big') return send(res, 413, { error: 'Картинка слишком большая.' });
+            throw e;
+          }
           if (r.status >= 300 && r.status < 400) {
-            const loc = r.headers.get('location');
+            const loc = r.headers['location'];
             if (!loc) break;
             const next = await validateProxyUrl(new URL(loc, current).toString());
             if (!next) return send(res, 403, { error: 'Фон ведёт на недоступный адрес.' });
             current = next;
             continue;
           }
-          const type = (r.headers.get('content-type') || '').split(';')[0].toLowerCase();
-          if (!r.ok || !['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'].includes(type)) {
+          const type = String(r.headers['content-type'] || '').split(';')[0].toLowerCase();
+          if (!(r.status >= 200 && r.status < 300) || !['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'].includes(type)) {
             return send(res, 415, { error: 'По ссылке должна быть картинка.' });
           }
-          if (Number(r.headers.get('content-length') || 0) > BG_PROXY_MAX) {
+          if (Number(r.headers['content-length'] || 0) > BG_PROXY_MAX || r.body.length > BG_PROXY_MAX) {
             return send(res, 413, { error: 'Картинка слишком большая.' });
-          }
-          const chunks = [];
-          let size = 0;
-          for await (const chunk of r.body) {
-            size += chunk.length;
-            if (size > BG_PROXY_MAX) {
-              controller.abort();
-              return send(res, 413, { error: 'Картинка слишком большая.' });
-            }
-            chunks.push(chunk);
           }
           res.writeHead(200, {
             'Content-Type': type,
             'Cache-Control': 'public, max-age=3600',
             'X-Content-Type-Options': 'nosniff'
           });
-          return res.end(Buffer.concat(chunks));
+          return res.end(r.body);
         }
         return send(res, 502, { error: 'Слишком много перенаправлений.' });
       } catch (e) {
@@ -554,6 +649,68 @@ createServer(async (req, res) => {
         profile,
         posts: readPosts().filter((x) => x.userId === me.userId).length
       });
+    }
+
+    // Phase 2: per-user color scheme persisted in shared PostgreSQL.
+    // Client wins; server returns exactly what was saved, never forces; last-write-wins.
+    if (p === '/api/prefs/color-scheme' && req.method === 'GET') {
+      if (!me) return send(res, 401, { error: 'Нужно войти через Tasks.' });
+      const r = await pool.query(
+        'SELECT color_scheme, auto, source, version, updated_at FROM sp_user_prefs WHERE user_id = $1', [me.userId]);
+      if (!r.rows.length) return send(res, 200, { scheme: null, auto: true, source: 'default', version: 0 });
+      const row = r.rows[0];
+      return send(res, 200, {
+        scheme: row.color_scheme, auto: row.auto, source: row.source,
+        version: Number(row.version), updatedAt: row.updated_at
+      });
+    }
+
+    if (p === '/api/prefs/color-scheme' && req.method === 'PUT') {
+      if (!me) return send(res, 401, { error: 'Нужно войти через Tasks.' });
+      if (limited('prefs:' + me.userId, 30, 60000)) return send(res, 429, { error: 'Слишком много изменений.' });
+      const b = await readBody(req);
+      const scheme = sanitizeScheme(b.scheme ?? b.colors ?? b.colorScheme);
+      const auto = b.auto !== undefined ? b.auto === true : true;
+      const source = b.source === 'auto' ? 'auto' : 'manual';
+      const r = await pool.query(
+        `INSERT INTO sp_user_prefs (user_id, color_scheme, auto, source, version, updated_at)
+         VALUES ($1, $2::jsonb, $3, $4, 1, now())
+         ON CONFLICT (user_id) DO UPDATE SET
+           color_scheme = EXCLUDED.color_scheme, auto = EXCLUDED.auto, source = EXCLUDED.source,
+           version = sp_user_prefs.version + 1, updated_at = now()
+         RETURNING color_scheme, auto, source, version, updated_at`,
+        [me.userId, JSON.stringify(scheme), auto, source]);
+      const row = r.rows[0];
+      return send(res, 200, {
+        scheme: row.color_scheme, auto: row.auto, source: row.source,
+        version: Number(row.version), updatedAt: row.updated_at
+      });
+    }
+
+    // Phase 4: per-user feed/post width in shared PostgreSQL. Same semantics as palette:
+    // client wins, server never forces, defaults not stored, last-write-wins.
+    if (p === '/api/prefs/post-width' && req.method === 'GET') {
+      if (!me) return send(res, 401, { error: 'Нужно войти через Tasks.' });
+      const r = await pool.query('SELECT post_width FROM sp_user_prefs WHERE user_id = $1', [me.userId]);
+      if (!r.rows.length || !r.rows[0].post_width) {
+        return send(res, 200, { width: 'normal', source: 'default', options: POST_WIDTHS });
+      }
+      return send(res, 200, { width: r.rows[0].post_width, source: 'server', options: POST_WIDTHS });
+    }
+
+    if (p === '/api/prefs/post-width' && req.method === 'PUT') {
+      if (!me) return send(res, 401, { error: 'Нужно войти через Tasks.' });
+      if (limited('prefs:' + me.userId, 30, 60000)) return send(res, 429, { error: 'Слишком много изменений.' });
+      const b = await readBody(req);
+      const width = sanitizePostWidth(String(b.width ?? b.postWidth ?? ''));
+      const r = await pool.query(
+        `INSERT INTO sp_user_prefs (user_id, post_width, updated_at)
+         VALUES ($1, $2, now())
+         ON CONFLICT (user_id) DO UPDATE SET
+           post_width = EXCLUDED.post_width, version = sp_user_prefs.version + 1, updated_at = now()
+         RETURNING post_width`,
+        [me.userId, width]);
+      return send(res, 200, { width: r.rows[0].post_width, source: 'server', options: POST_WIDTHS });
     }
 
     // public profile from Tasks (same data the Tasks profile page uses)
@@ -633,6 +790,17 @@ createServer(async (req, res) => {
           return x;
         });
       }
+      // Phase 3: search by free text and/or hashtag (custom tag syntax).
+      const q = (url.searchParams.get('q') ?? '').trim().toLowerCase();
+      const tag = (url.searchParams.get('tag') ?? '').trim().toLowerCase();
+      if (q) list = list.filter((x) => String(x.text ?? '').toLowerCase().includes(q));
+      if (tag) {
+        list = list.filter((x) => {
+          try {
+            return parseTags(x.text ?? '').tags.some((t) => t.text.toLowerCase() === tag);
+          } catch { return false; }
+        });
+      }
       const rawViewer = String(url.searchParams.get('viewerId') ?? '');
       const bridgeViewer = isBridge(req) && /^[A-Za-z0-9_-]{1,80}$/.test(rawViewer) ? rawViewer : '';
       const viewAs = me || (bridgeViewer ? { userId: bridgeViewer } : null);
@@ -649,6 +817,16 @@ createServer(async (req, res) => {
 
     if (p === '/api/posts' && req.method === 'POST') {
       if (!me) return send(res, 401, { error: 'Нужно войти через Tasks.' });
+      // Phase 3: honour bans/mutes issued by moderation in Tasks.
+      try {
+        const st = await bridgeRequest('/api/sp/user-status?userId=' + encodeURIComponent(me.userId), 'GET');
+        if (st.ok && st.data) {
+          if (st.data.banned) return send(res, 403, { error: 'Аккаунт заблокирован.' });
+          if (st.data.mutedUntil && Date.parse(st.data.mutedUntil) > Date.now()) {
+            return send(res, 403, { error: 'Вы временно не можете писать посты.' });
+          }
+        }
+      } catch (_) { /* Tasks down: do not block posting */ }
       if (limited('post:' + me.userId, 1, 4000)) {
         return send(res, 429, { error: 'Не так быстро, подождите пару секунд.' });
       }
@@ -676,6 +854,17 @@ createServer(async (req, res) => {
       list.push(post);
       writePosts(list);
       await notifyActivity(me.userId, post.createdAt);
+      // Phase 3: resolve @mentions in Tasks (which owns the user database).
+      try {
+        const nicks = parseTags(text).mentions.slice(0, 50);
+        if (nicks.length) {
+          const author = (await authorOf(me.userId)) || {};
+          await bridgeRequest('/api/sp/notify', 'POST', {
+            nicks, postId: id, fromUserId: me.userId,
+            fromName: author.displayName || author.username || '', text: text.slice(0, 200)
+          });
+        }
+      } catch (_) { /* notifications must never block a post */ }
       return send(res, 200, await postView(post));
     }
 
@@ -703,7 +892,14 @@ createServer(async (req, res) => {
       const list = readPosts();
       const post = list.find((x) => x.id === postId);
       if (!post) return send(res, 404, { error: 'Пост не найден.' });
-      const out = countView(post, viewerKey(req, me));
+      // Fix #2: rate-limit view inflation. Once-per-day still applies, but no
+      // unbounded hammering; per-key + per-IP. (Anonymous keys remain
+      // client-influenced; views are a UX metric, not a trusted metric.)
+      const key = viewerKey(req, me);
+      if (limited('view:' + key, 30, 60000) || limited('viewip:' + clientIp(req), 120, 60000)) {
+        return send(res, 429, { error: 'Слишком много просмотров.' });
+      }
+      const out = countView(post, key);
       writePosts(list);
       return send(res, 200, out);
     }
@@ -769,6 +965,21 @@ createServer(async (req, res) => {
       writePosts(list.filter((x) => x.id !== postId));
       removePostImages(post);
       await bridgeRequest('/api/sp/comments/by-post/' + encodeURIComponent(postId), 'DELETE', { userId });
+      return send(res, 200, { ok: true });
+    }
+
+    // Phase 3: moderator bridge deletion. Unlike delete-bridge this ignores
+    // authorship; only the local bridge key can call it.
+    const mdp = p.match(/^\/api\/sp\/moderate\/delete-post\/([^/]+)$/);
+    if (mdp && req.method === 'POST') {
+      if (!isBridge(req)) return send(res, 401, { error: 'Нет доступа' });
+      const postId = decodeURIComponent(mdp[1]);
+      const list = readPosts();
+      const post = list.find((x) => x.id === postId);
+      if (!post) return send(res, 404, { error: 'Пост не найден.' });
+      writePosts(list.filter((x) => x.id !== postId));
+      removePostImages(post);
+      await bridgeRequest('/api/sp/comments/by-post/' + encodeURIComponent(postId), 'DELETE', { userId: post.userId });
       return send(res, 200, { ok: true });
     }
 
@@ -893,7 +1104,45 @@ createServer(async (req, res) => {
       }
     }
 
-    const im = p.match(/^\/api\/images\/([A-Za-z0-9_-]+\.(?:webp|jpg|png))$/);
+    // Phase 3: notifications and reports are stored in Tasks; SP is the client.
+    if (p === '/api/notifications' && req.method === 'GET') {
+      if (!me) return send(res, 401, { error: 'Нужно войти через Tasks.' });
+      const r = await bridgeRequest('/api/sp/notifications?userId=' + encodeURIComponent(me.userId), 'GET');
+      if (!r.ok) return send(res, 502, { error: r.data.error || 'Не удалось загрузить уведомления.' });
+      return send(res, 200, r.data);
+    }
+    if (p === '/api/notifications/read' && req.method === 'POST') {
+      if (!me) return send(res, 401, { error: 'Нужно войти через Tasks.' });
+      const r = await bridgeRequest('/api/sp/notifications/read', 'POST', { userId: me.userId });
+      if (!r.ok) return send(res, 502, { error: r.data.error || 'Не удалось отметить уведомления.' });
+      return send(res, 200, r.data);
+    }
+    if (p === '/api/notifications/settings' && req.method === 'PUT') {
+      if (!me) return send(res, 401, { error: 'Нужно войти через Tasks.' });
+      const b = await readBody(req);
+      const r = await bridgeRequest('/api/sp/notifications/settings', 'POST', {
+        userId: me.userId, muted: b.muted === true
+      });
+      if (!r.ok) return send(res, 502, { error: r.data.error || 'Не удалось сохранить настройку.' });
+      return send(res, 200, r.data);
+    }
+    if (p === '/api/reports' && req.method === 'POST') {
+      if (!me) return send(res, 401, { error: 'Нужно войти через Tasks.' });
+      if (limited('report:' + me.userId, 10, 600000)) {
+        return send(res, 429, { error: 'Слишком много жалоб, подождите.' });
+      }
+      const b = await readBody(req);
+      const r = await bridgeRequest('/api/sp/reports', 'POST', {
+        userId: me.userId,
+        targetType: b.targetType, targetId: b.targetId, targetUserId: b.targetUserId,
+        reason: b.reason, text: b.text, confirm: b.confirm === true
+      });
+      if (!r.ok) return send(res, r.data.error ? 400 : 502, { error: r.data.error || 'Не удалось отправить жалобу.' });
+      return send(res, 200, r.data);
+    }
+
+    // Fix #1: serve GIF + video attachments, not only webp/jpg/png.
+    const im = p.match(/^\/api\/images\/([A-Za-z0-9_-]+\.(?:webp|jpg|png|gif|mp4|webm))$/);
     if (im && req.method === 'GET') {
       try {
         return sendImage(res, readFileSync(join(UPLOADS, im[1])), im[1].split('.').pop());

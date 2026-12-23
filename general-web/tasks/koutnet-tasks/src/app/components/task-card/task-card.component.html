@@ -1,0 +1,19 @@
+<article class="card" [class.solved]="task.status === 'solved'">
+  <header>
+    <h3><a class="card-title" [routerLink]="['/task', task.id]">{{ task.title }}</a></h3>
+    <span class="badge status-{{ task.status }}">{{ i18n.t('status_' + task.status) }}</span>
+  </header>
+  <p class="desc">{{ task.description }}</p>
+  <div class="meta">
+    <span class="badge diff-{{ task.difficulty }}">{{ i18n.t('diff_' + task.difficulty) }}</span>
+    <span class="badge">{{ i18n.t('role_' + task.role) }}</span>
+    <span *ngIf="task.category" class="badge">
+      {{ task.category }}<ng-container *ngIf="task.subcategory"> / {{ task.subcategory }}</ng-container>
+    </span>
+    <span *ngFor="let l of task.labels" class="badge">{{ l }}</span>
+  </div>
+  <footer>
+    <a [routerLink]="['/task', task.id]">{{ task.status === 'solved' ? i18n.t('solved_link') : i18n.t('discuss_link') }}</a>
+    <time>{{ task.updatedAt | date: 'yyyy-MM-dd' }}</time>
+  </footer>
+</article>

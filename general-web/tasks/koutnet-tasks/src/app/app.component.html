@@ -1,0 +1,52 @@
+<header class="top">
+  <a class="brand" routerLink="/"><img src="assets/logo.png" alt="KoutNet"></a>
+  <nav>
+    <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">{{ i18n.t('nav_tasks') }}</a>
+    <a routerLink="/forum" routerLinkActive="active">{{ i18n.t('nav_forum') }}</a>
+    <a routerLink="/start" routerLinkActive="active">{{ i18n.t('nav_start') }}</a>
+    <a href="https://koutnet.pw/" class="nav-external">главная</a>
+    <a href="https://sp.koutnet.pw/" class="nav-external">посты</a>
+  </nav>
+  <div class="controls">
+    @if (auth.me(); as me) {
+      <a class="user-link" [routerLink]="['/u', me.username]">
+        @if (me.avatarUrl) {
+          <img class="mini-avatar" [src]="me.avatarUrl" alt="">
+        } @else {
+          <span class="mini-avatar">{{ me.username.charAt(0).toUpperCase() }}</span>
+        }
+        {{ me.username }}
+        @if (me.verified) { <app-verified /> }
+        @if (me.adm) { <span class="adm-tag">adm</span> }
+      </a>
+      <button (click)="logout()">{{ i18n.t('logout') }}</button>
+    } @else {
+      <a class="btn-link" routerLink="/login">{{ i18n.t('login') }}</a>
+    }
+    <button (click)="i18n.toggle()">{{ i18n.t('switch_lang') }}</button>
+    <button (click)="openLook()" title="Обои и цвета">оформление</button>
+    <button (click)="theme.toggle()">{{ theme.dark() ? i18n.t('theme_light') : i18n.t('theme_dark') }}</button>
+  </div>
+</header>
+<main>
+  <router-outlet />
+</main>
+<footer class="foot">
+  <div class="icons">
+    <a href="https://invent.kde.org/bitzuka/koutnetwork" target="_blank" rel="noopener" title="GitLab">
+      <img src="assets/gitlab.png" alt="GitLab">
+    </a>
+    <a href="https://t.me/KOutNet" target="_blank" rel="noopener" title="KOutNet Community">
+      <img src="assets/comm.png" alt="Community">
+    </a>
+    <a href="https://invent.kde.org/koutnetwork/-/issues" target="_blank" rel="noopener" title="Bug Report">
+      <img src="assets/bugr.png" alt="Bug report">
+    </a>
+    <a href="https://t.me/bitzuka" target="_blank" rel="noopener" title="Text me">
+      <img src="assets/textme.png" alt="Text me">
+    </a>
+    <a routerLink="/donate" title="Donate">
+      <img src="assets/don.png" alt="Donate">
+    </a>
+  </div>
+</footer>

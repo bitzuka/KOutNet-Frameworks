@@ -55,6 +55,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <a href="https://tasks.koutnet.pw/">задачи</a>
       <a href="https://sp.koutnet.pw/">посты</a>
     </nav>
+    <button type="button" data-lang-toggle style="background:none;border:0;color:var(--muted);font:inherit;font-weight:700;font-size:13.5px;cursor:pointer;padding:8px 6px;border-radius:6px;" title="Сменить язык">RU</button>
   </div>
 </header>
 
@@ -115,5 +116,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <footer>
   <div class="wrap">основной репозиторий KOutNet находится на <a href="https://invent.kde.org/bitzuka/koutnet">KDE Invent</a></div>
 </footer>
+<script>window.KOUTNET_I18N = { en: {
+  'Загрузка — KOutNet': 'Download — KOutNet',
+  'Загрузка и исходники': 'Download and sources',
+  'скачать полностью (.tar.gz)': 'download everything (.tar.gz)',
+  'Файлов в git': 'Files in git',
+  'Обновлена': 'Updated',
+  'Последний коммит': 'Latest commit',
+  'Автор': 'Author',
+  'Открыть репозиторий': 'Open repository',
+  'Посмотреть коммит': 'View commit',
+  'Выпуски KOutNet': 'KOutNet releases',
+  'Загрузчик KOutNet (Windows 11)': 'KOutNet installer (Windows 11)',
+  'основной репозиторий KOutNet находится на': 'the main KOutNet repository is on'
+}, patterns: [
+  [/^(\d+)\s+файл(?:а|ов)?\s*\/\s*(.*)$/, '$1 files / $2']
+] };</script>
+<script src="/lang.js"></script>
 </body>
 </html>

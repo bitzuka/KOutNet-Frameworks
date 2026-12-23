@@ -2,6 +2,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 koutnet.pw, www.koutnet.pw {
+
+        log
+
+        # Just visiting the site lands on the current version; v2 will
+        # take over this redirect when it is ready.
+        redir / /v1{uri} 302
         @synapse path /_matrix/* /_synapse/client/*
         handle @synapse {
                 reverse_proxy localhost:8008
@@ -15,7 +21,7 @@ koutnet.pw, www.koutnet.pw {
         handle /.well-known/matrix/client {
                 header Content-Type application/json
                 header Access-Control-Allow-Origin *
-                respond `{"m.homeserver": {"base_url": "https://koutnet.pw"}}` 200
+                respond `{"m.homeserver": {"base_url": "https://koutnet.pw"}, "org.matrix.msc4143.rtc_foci": [{"type": "livekit", "livekit_service_url": "https://sfu.koutnet.pw/livekit/jwt"}]}` 200
         }
 
         handle_path /assets/* {
@@ -27,6 +33,10 @@ koutnet.pw, www.koutnet.pw {
                 reverse_proxy 127.0.0.1:3100 {
                         header_up -Cookie
                 }
+        }
+
+        handle /api/mail-subscribe {
+                reverse_proxy 127.0.0.1:3102
         }
 
         handle_path /code/* {
@@ -51,6 +61,12 @@ koutnet.pw, www.koutnet.pw {
 }
 
 tasks.koutnet.pw {
+
+        log
+
+        # Just visiting the site lands on the current version; v2 will
+        # take over this redirect when it is ready.
+        redir / /v1{uri} 302
         encode gzip
 
         handle /api/* {
@@ -76,6 +92,27 @@ tasks.koutnet.pw {
                 file_server
         }
 
+        handle /v1/api/* {
+                uri strip_prefix /v1
+                reverse_proxy 127.0.0.1:3100 {
+                        header_up -Cookie
+                }
+        }
+
+        handle /v1/data/* {
+                uri strip_prefix /v1
+                header Cache-Control "no-store"
+                root * /var/www/koutnet-tasks
+                file_server
+        }
+
+        handle /v1/* {
+                root * /var/www/koutnet-tasks
+                header Cache-Control "no-store"
+                try_files {path} /v1/index.html
+                file_server
+        }
+
         handle {
                 root * /var/www/koutnet-tasks
                 header Cache-Control "no-store"
@@ -86,12 +123,44 @@ tasks.koutnet.pw {
 
 # SP: щитпосты, общий аккаунт с Tasks.
 sp.koutnet.pw {
+
+        log
+
+        # Just visiting the site lands on the current version; v2 will
+        # take over this redirect when it is ready.
+        redir / /v1{uri} 302
         encode gzip
+
+        # Fix #5: security headers. CSP keeps 'unsafe-inline' for script/style
+        # because index.html has an inline <script> and app.js sets inline styles;
+        # user content is still sanitized by DOMPurify. No CDN sources.
+        header {
+                Strict-Transport-Security "max-age=31536000; includeSubDomains"
+                X-Content-Type-Options "nosniff"
+                X-Frame-Options "DENY"
+                Referrer-Policy "strict-origin-when-cross-origin"
+                Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+                Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"
+                -Server
+        }
+
+        # Fix #4: don't serve backup/junk files.
+        @bak path *.bak *.bak-*
+        handle @bak {
+                respond "Not found" 404
+        }
 
         handle /api/* {
                 reverse_proxy 127.0.0.1:3101 {
                         header_up -Cookie
                 }
+        }
+
+        handle /v1/* {
+                root * /opt/koutnet-sp/public
+                try_files {path} /v1/index.html
+                header Cache-Control "no-store"
+                file_server
         }
 
         handle {
@@ -101,3 +170,15 @@ sp.koutnet.pw {
                 file_server
         }
 }
+
+sfu.koutnet.pw {
+        @jwt path /livekit/jwt/*
+        handle @jwt {
+                uri strip_prefix /livekit/jwt
+                reverse_proxy 127.0.0.1:8080
+        }
+        handle {
+                reverse_proxy 127.0.0.1:7880
+        }
+}
+

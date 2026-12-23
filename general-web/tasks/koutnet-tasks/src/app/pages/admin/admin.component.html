@@ -1,0 +1,303 @@
+@if (!loggedIn()) {
+  <div class="admin-login">
+    <h1>{{ i18n.t('a_title') }}</h1>
+    <input type="password" [ngModel]="password()" (ngModelChange)="password.set($event)"
+           [placeholder]="i18n.t('a_password')" (keyup.enter)="login()">
+    <button (click)="login()">{{ i18n.t('a_login') }}</button>
+    @if (error()) { <p class="err">{{ error() }}</p> }
+  </div>
+} @else {
+  <div class="admin-head">
+    <h1>{{ i18n.t('a_title') }}</h1>
+    <div class="admin-actions">
+      <button (click)="logout()">{{ i18n.t('a_logout') }}</button>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button type="button" [class.active]="tab() === 'tasks'" (click)="setTab('tasks')">{{ i18n.t('a_tab_tasks') }}</button>
+    <button type="button" [class.active]="tab() === 'applies'" (click)="setTab('applies')">{{ i18n.t('a_tab_applies') }}</button>
+    <button type="button" [class.active]="tab() === 'messages'" (click)="setTab('messages')">{{ i18n.t('a_tab_messages') }}</button>
+    <button type="button" [class.active]="tab() === 'forum'" (click)="setTab('forum')">{{ i18n.t('a_tab_forum') }}</button>
+    <button type="button" [class.active]="tab() === 'users'" (click)="setTab('users')">{{ i18n.t('a_tab_users') }}</button>
+    <button type="button" [class.active]="tab() === 'solved'" (click)="setTab('solved')">{{ i18n.t('a_tab_solved') }}</button>
+    <button type="button" [class.active]="tab() === 'archive'" (click)="setTab('archive')">{{ i18n.t('a_tab_archive') }}</button>
+  </div>
+
+  @if (message()) { <p class="msg">{{ message() }}</p> }
+
+  @switch (tab()) {
+    @case ('tasks') {
+      <div class="admin-head">
+        <h2>{{ i18n.t('a_tasks_title') }}</h2>
+        <button (click)="addNew()">{{ i18n.t('a_add') }}</button>
+      </div>
+
+      @if (editing(); as t) {
+        <div class="editor">
+          <label>{{ i18n.t('a_id') }} <input [ngModel]="t.id" (ngModelChange)="patch('id', $event)"></label>
+          <label>{{ i18n.t('a_role') }}
+            <select [ngModel]="t.role" (ngModelChange)="patch('role', $event)">
+              <option value="developer">developer</option>
+              <option value="devops">devops</option>
+              <option value="designer">designer</option>
+              <option value="artist">artist</option>
+            </select>
+          </label>
+          <label>{{ i18n.t('a_difficulty') }}
+            <select [ngModel]="t.difficulty" (ngModelChange)="patch('difficulty', $event)">
+              <option value="easy">easy</option>
+              <option value="medium">medium</option>
+              <option value="hard">hard</option>
+            </select>
+          </label>
+          <label>{{ i18n.t('a_status') }}
+            <select [ngModel]="t.status" (ngModelChange)="patch('status', $event)">
+              <option value="open">open</option>
+              <option value="in_progress">in_progress</option>
+              <option value="closed">closed</option>
+            </select>
+          </label>
+          <label>{{ i18n.t('a_category') }} <input [ngModel]="t.category" (ngModelChange)="patch('category', $event)"></label>
+          <label>{{ i18n.t('a_subcategory') }} <input [ngModel]="t.subcategory" (ngModelChange)="patch('subcategory', $event)"></label>
+          <label>{{ i18n.t('a_milestone') }} <input [ngModel]="t.milestone" (ngModelChange)="patch('milestone', $event)"></label>
+          <label>{{ i18n.t('a_link') }} <input [ngModel]="t.url" (ngModelChange)="patch('url', $event)"></label>
+          <label class="wide">{{ i18n.t('a_name') }} <input [ngModel]="t.title" (ngModelChange)="patch('title', $event)"></label>
+          <label class="wide">{{ i18n.t('a_desc') }}
+            <textarea rows="3" [ngModel]="t.description" (ngModelChange)="patch('description', $event)"></textarea>
+          </label>
+          <label class="wide">{{ i18n.t('a_labels') }} <input [ngModel]="t.labels" (ngModelChange)="patch('labels', $event)"></label>
+          <div class="actions">
+            <button (click)="save()" [disabled]="saving()">{{ saving() ? i18n.t('a_saving') : i18n.t('a_save') }}</button>
+            <button (click)="cancel()">{{ i18n.t('a_cancel') }}</button>
+          </div>
+        </div>
+      }
+
+      <table>
+        <thead>
+          <tr><th>{{ i18n.t('a_id') }}</th><th>{{ i18n.t('a_name') }}</th><th>{{ i18n.t('a_role') }}</th><th>{{ i18n.t('a_difficulty') }}</th><th>{{ i18n.t('a_milestone') }}</th><th></th></tr>
+        </thead>
+        <tbody>
+          @for (t of tasks(); track t.id) {
+            <tr>
+              <td class="mono">{{ t.id }}</td>
+              <td>{{ t.title }} @if (archivedIds().has(t.id)) { <span class="badge status-solved">{{ i18n.t('a_archived') }}</span> }</td>
+              <td>{{ t.role }}</td>
+              <td>{{ t.difficulty }}</td>
+              <td>{{ t.milestone }}</td>
+              <td class="row-actions">
+                <button (click)="edit(t)">{{ i18n.t('a_edit') }}</button>
+                @if (!archivedIds().has(t.id)) { <button (click)="toArchive(t.id)">{{ i18n.t('a_to_archive') }}</button> }
+                <button (click)="removeTask(t)">{{ i18n.t('a_delete') }}</button>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
+
+    @case ('applies') {
+      <table>
+        <thead>
+          <tr><th>{{ i18n.t('a_date') }}</th><th>{{ i18n.t('a_task') }}</th><th>{{ i18n.t('a_author') }}</th><th>{{ i18n.t('a_contact') }}</th><th>{{ i18n.t('a_text') }}</th><th></th></tr>
+        </thead>
+        <tbody>
+          @for (c of applies(); track c.id) {
+            <tr>
+              <td class="nowrap">{{ c.createdAt | date: 'dd.MM.yyyy HH:mm' }}</td>
+              <td>{{ taskTitle(c.taskId) }}</td>
+              <td>{{ c.author }}@if (c.username) { <br><span class="mono">&#64;{{ c.username }}</span> }</td>
+              <td>{{ c.contact }}</td>
+              <td class="pre">{{ c.text }}</td>
+              <td class="row-actions">
+                @if (c.username) { <button (click)="markSolved(c)">{{ i18n.t('a_mark_solved') }}</button> }
+                <button (click)="removeComment(c)">{{ i18n.t('a_delete') }}</button>
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="6" class="mono">{{ i18n.t('a_empty') }}</td></tr>
+          }
+        </tbody>
+      </table>
+    }
+
+    @case ('messages') {
+      <table>
+        <thead>
+          <tr><th>{{ i18n.t('a_date') }}</th><th>{{ i18n.t('a_task') }}</th><th>{{ i18n.t('a_author') }}</th><th>{{ i18n.t('a_text') }}</th><th></th></tr>
+        </thead>
+        <tbody>
+          @for (c of messages(); track c.id) {
+            <tr>
+              <td class="nowrap">{{ c.createdAt | date: 'dd.MM.yyyy HH:mm' }}</td>
+              <td>{{ taskTitle(c.taskId) }}</td>
+              <td>{{ c.author }}@if (c.username) { <br><span class="mono">&#64;{{ c.username }}</span> }</td>
+              <td class="pre">{{ c.text }}</td>
+              <td class="row-actions">
+                <button (click)="removeComment(c)">{{ i18n.t('a_delete') }}</button>
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="5" class="mono">{{ i18n.t('a_empty') }}</td></tr>
+          }
+        </tbody>
+      </table>
+    }
+
+    @case ('forum') {
+      @if (openThread(); as ot) {
+        <div class="panel">
+          <div class="admin-head">
+            <h2>{{ ot.thread.title }}</h2>
+            <button (click)="openThread.set(null)">{{ i18n.t('close') }}</button>
+          </div>
+          <p class="pre">{{ ot.thread.body }}</p>
+          <table>
+            <thead>
+              <tr><th>{{ i18n.t('a_date') }}</th><th>{{ i18n.t('a_author') }}</th><th>{{ i18n.t('a_text') }}</th><th></th></tr>
+            </thead>
+            <tbody>
+              @for (x of ot.posts; track x.id) {
+                <tr>
+                  <td class="nowrap">{{ x.createdAt | date: 'dd.MM.yyyy HH:mm' }}</td>
+                  <td>{{ x.author || i18n.t('deleted_user') }}</td>
+                  <td class="pre">{{ x.text }}</td>
+                  <td class="row-actions">
+                    <button (click)="removePost(x)">{{ i18n.t('a_delete') }}</button>
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="4" class="mono">{{ i18n.t('a_empty') }}</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+
+      <table>
+        <thead>
+          <tr><th>{{ i18n.t('a_name') }}</th><th>{{ i18n.t('a_author') }}</th><th>{{ i18n.t('a_task') }}</th><th>{{ i18n.t('a_posts') }}</th><th></th></tr>
+        </thead>
+        <tbody>
+          @for (t of threads(); track t.id) {
+            <tr>
+              <td>
+                {{ t.title }}
+                @if (t.pinned) { <span class="badge">{{ i18n.t('pinned') }}</span> }
+                @if (t.locked) { <span class="badge">{{ i18n.t('locked') }}</span> }
+              </td>
+              <td>{{ t.author || i18n.t('deleted_user') }}</td>
+              <td>{{ t.taskId ? taskTitle(t.taskId) : '' }}</td>
+              <td>{{ t.postCount }}</td>
+              <td class="row-actions">
+                <button (click)="viewThread(t.id)">{{ i18n.t('a_open') }}</button>
+                <button (click)="setThreadFlag(t, { pinned: !t.pinned })">{{ t.pinned ? i18n.t('a_unpin') : i18n.t('a_pin') }}</button>
+                <button (click)="setThreadFlag(t, { locked: !t.locked })">{{ t.locked ? i18n.t('a_unlock') : i18n.t('a_lock') }}</button>
+                <button (click)="removeThread(t)">{{ i18n.t('a_delete') }}</button>
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="5" class="mono">{{ i18n.t('a_empty') }}</td></tr>
+          }
+        </tbody>
+      </table>
+    }
+
+    @case ('users') {
+      <table>
+        <thead>
+          <tr><th>{{ i18n.t('a_user') }}</th><th>{{ i18n.t('a_registered') }}</th><th>{{ i18n.t('a_solved_count') }}</th><th>Flags</th><th></th></tr>
+        </thead>
+        <tbody>
+          @for (u of users(); track u.username) {
+            <tr>
+              <td>{{ u.displayName }}<br><span class="mono">&#64;{{ u.username }}</span></td>
+              <td class="nowrap">{{ u.createdAt | date: 'dd.MM.yyyy' }}</td>
+              <td>{{ u.solved }}</td>
+              <td>
+                @if (u.verified) { <app-verified /> }
+                @if (u.adm) { <span class="adm-tag">adm</span> }
+              </td>
+              <td class="row-actions">
+                <button (click)="setUserFlag(u, { verified: !u.verified })">{{ u.verified ? i18n.t('a_verified_off') : i18n.t('a_verified_on') }}</button>
+                <button (click)="setUserFlag(u, { adm: !u.adm })">{{ u.adm ? i18n.t('a_adm_off') : i18n.t('a_adm_on') }}</button>
+                <button (click)="removeUser(u)">{{ i18n.t('a_delete') }}</button>
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="5" class="mono">{{ i18n.t('a_empty') }}</td></tr>
+          }
+        </tbody>
+      </table>
+    }
+
+    @case ('solved') {
+      <div class="editor">
+        <label>{{ i18n.t('a_user') }}
+          <select [(ngModel)]="sUser">
+            <option value="">{{ i18n.t('a_pick_user') }}</option>
+            @for (u of users(); track u.username) {
+              <option [value]="u.username">{{ u.username }}</option>
+            }
+          </select>
+        </label>
+        <label>{{ i18n.t('a_task') }}
+          <select [(ngModel)]="sTask">
+            <option value="">{{ i18n.t('a_pick_task') }}</option>
+            @for (t of taskSvc.tasks(); track t.id) {
+              <option [value]="t.id">{{ t.title }}</option>
+            }
+          </select>
+        </label>
+        <label>{{ i18n.t('a_date_opt') }} <input [(ngModel)]="sDate" placeholder="2026-10-03"></label>
+        <div class="actions">
+          <button (click)="addSolved()">{{ i18n.t('a_add_solved') }}</button>
+        </div>
+      </div>
+
+      <table>
+        <thead>
+          <tr><th>{{ i18n.t('a_date') }}</th><th>{{ i18n.t('a_user') }}</th><th>{{ i18n.t('a_task') }}</th><th></th></tr>
+        </thead>
+        <tbody>
+          @for (r of solved(); track r.id) {
+            <tr>
+              <td class="nowrap">{{ r.date }}</td>
+              <td>&#64;{{ r.username }}</td>
+              <td>{{ r.taskTitle || taskTitle(r.taskId) }}</td>
+              <td class="row-actions">
+                <button (click)="removeSolved(r)">{{ i18n.t('a_delete') }}</button>
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="4" class="mono">{{ i18n.t('a_empty') }}</td></tr>
+          }
+        </tbody>
+      </table>
+    }
+
+    @case ('archive') {
+      <p class="muted">{{ i18n.t('a_archive_hint') }}</p>
+      <table>
+        <thead>
+          <tr><th>{{ i18n.t('a_name') }}</th><th>{{ i18n.t('a_role') }}</th><th>{{ i18n.t('a_done_at') }}</th><th></th></tr>
+        </thead>
+        <tbody>
+          @for (t of archive(); track t.id) {
+            <tr>
+              <td>{{ t.title }}<br><span class="mono">{{ t.id }}</span></td>
+              <td>{{ t.role }}</td>
+              <td class="nowrap">{{ t.doneAt | date: 'dd.MM.yyyy' }}</td>
+              <td class="row-actions">
+                <button (click)="restore(t)">{{ i18n.t('a_restore') }}</button>
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="4" class="mono">{{ i18n.t('a_empty') }}</td></tr>
+          }
+        </tbody>
+      </table>
+    }
+  }
+}

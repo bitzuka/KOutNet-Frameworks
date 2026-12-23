@@ -1,0 +1,8 @@
+{
+  "gitlabBaseUrl": "https://gitlab.com",
+  "projects": ["group/project"],
+  "token": "",
+  "output": "/var/www/koutnet-tasks/data/tasks.json",
+  "manual": "/opt/koutnet-tasks/aggregator/manual.yaml",
+  "manualUrl": ""
+}

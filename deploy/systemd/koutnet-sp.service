@@ -1,0 +1,16 @@
+[Unit]
+Description=KoutNet SP API
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/koutnet-sp
+ExecStart=/usr/bin/node server.mjs
+Restart=always
+RestartSec=3
+# Fix #7: do not run as root.
+User=koutnet-sp
+Group=koutnet-sp
+
+[Install]
+WantedBy=multi-user.target

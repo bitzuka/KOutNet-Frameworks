@@ -1,0 +1,74 @@
+{
+  "updatedAt": "2026-10-02T17:01:44.770593+00:00",
+  "tasks": [
+    {
+      "id": "sample-1",
+      "title": "Починить падение при сортировке пустой матрицы",
+      "description": "При передаче пустой матрицы в алгоритм сортировки происходит segmentation fault. Нужно добавить проверку на размер.",
+      "status": "open",
+      "difficulty": "easy",
+      "labels": [
+        "bug",
+        "good first issue"
+      ],
+      "role": "developer",
+      "category": "C++",
+      "subcategory": "matrix",
+      "milestone": "Как начать?",
+      "url": "https://gitlab.com/example/project/-/issues/1",
+      "updatedAt": "2026-10-02T14:01:44.770593+00:00",
+      "source": "gitlab"
+    },
+    {
+      "id": "sample-2",
+      "title": "Добавить тёмную тему в макет дашборда",
+      "description": "Подготовить варианты дашборда в тёмной палитре, согласовать с гайдлайнами.",
+      "status": "open",
+      "difficulty": "medium",
+      "labels": [
+        "ui"
+      ],
+      "role": "designer",
+      "category": "Figma",
+      "subcategory": "dashboard",
+      "milestone": "",
+      "url": "https://gitlab.com/example/project/-/issues/2",
+      "updatedAt": "2026-10-01T17:01:44.770593+00:00",
+      "source": "gitlab"
+    },
+    {
+      "id": "sample-3",
+      "title": "Нарисовать иконки для панели инструментов",
+      "description": "Нужно 6 иконок 24×24 в едином стиле: кисть, ластик, палитра, слои, отмена, повтор.",
+      "status": "in_progress",
+      "difficulty": "medium",
+      "labels": [
+        "icons"
+      ],
+      "role": "artist",
+      "category": "2D",
+      "subcategory": "icons",
+      "milestone": "Как начать?",
+      "url": "",
+      "updatedAt": "2026-09-30T17:01:44.770593+00:00",
+      "source": "manual"
+    },
+    {
+      "id": "sample-4",
+      "title": "Оптимизировать рендер списка задач",
+      "description": "Сейчас список перерисовывается целиком. Внедрить виртуальный скроллинг или trackBy.",
+      "status": "open",
+      "difficulty": "hard",
+      "labels": [
+        "performance"
+      ],
+      "role": "developer",
+      "category": "TypeScript",
+      "subcategory": "frontend",
+      "milestone": "",
+      "url": "https://gitlab.com/example/project/-/issues/4",
+      "updatedAt": "2026-09-28T17:01:44.770593+00:00",
+      "source": "gitlab"
+    }
+  ]
+}

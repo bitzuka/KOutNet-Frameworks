@@ -1,0 +1,7 @@
+[Unit]
+Description=KoutNet Tasks aggregator (one-shot)
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/koutnet-tasks/aggregator
+ExecStart=/usr/bin/node fetch.mjs /opt/koutnet-tasks/aggregator/config.json

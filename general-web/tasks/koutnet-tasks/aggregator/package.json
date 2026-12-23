@@ -1,0 +1,12 @@
+{
+  "name": "koutnet-tasks-aggregator",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "fetch": "node fetch.mjs config.json"
+  },
+  "dependencies": {
+    "js-yaml": "^4.1.0"
+  }
+}

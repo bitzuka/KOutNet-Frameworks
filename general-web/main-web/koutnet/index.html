@@ -187,6 +187,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .reg-option:hover { border-color: var(--blue); background: rgba(61,174,233,.12); }
   .reg-option strong { display: block; color: #fff; font-size: 16px; margin-bottom: 4px; }
   .reg-option span { color: var(--muted); font-size: 13.5px; }
+
+  /* публичный статус UptimeRobot */
+  .uptime { padding: 4px 0 48px; }
+  .uptime .wrap { display: flex; justify-content: center; align-items: center; }
+  .uptime img { display: block; height: 30px; width: auto; opacity: .92; }
+  .uptime a:hover img { opacity: 1; }
 </style>
 </head>
 <body>
@@ -202,6 +208,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <a href="https://tasks.koutnet.pw/">задачи</a>
       <a href="https://sp.koutnet.pw/">посты</a>
     </nav>
+    <button type="button" data-lang-toggle style="background:none;border:0;color:var(--muted);font:inherit;font-weight:700;font-size:13.5px;cursor:pointer;padding:8px 6px;border-radius:6px;" title="Сменить язык">RU</button>
     <a class="nav-cta" href="#regChoice" id="regChoiceOpen">Создать аккаунт</a>
   </div>
 </header>
@@ -278,6 +285,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <a class="btn btn-ghost" href="https://koutnet.pw/manual">Руководство пользователя</a>
       <a class="btn btn-blue" href="https://koutnet.pw/mail_list.html">Рассылка</a>
     </div>
+  </div>
+</div>
+
+<div class="uptime">
+  <div class="wrap">
+    <a href="https://stats.uptimerobot.com/BIB64sSmgh?utm_source=status_badge&utm_medium=referral" target="_blank" rel="noopener"><img src="https://badge.uptimerobot.com/psp/19958fd714c65bf8fb4f8c9247cb78b3.svg?style=logo&theme=dark" alt="KOutNet uptime"></a>
   </div>
 </div>
 
@@ -367,6 +380,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
 })();
 </script>
 
+<script>window.KOUTNET_I18N = { en: {
+  'KOutNet - аббревиатура от Kommunication Out Network. работает в Linux и Windows': 'KOutNet stands for Kommunication Out Network. Runs on Linux and Windows',
+  '— дата': '— date',
+  '— заголовок новости —': '— news headline —',
+  '— короткое описание —': '— short description —',
+  '📢 Все новости': '📢 All news',
+  'Простота по умолчанию и мощность по требованию': 'Simple by default, powerful when needed',
+  'Всё важное — на одном экране': 'Everything important on one screen',
+  'Список чатов обеих сетей, поиск и переключение протоколов — без копания в менюхах. Запустил — и работает.': 'Chats from both networks in one list, search and protocol switching without digging through menus. Start it and it just works.',
+  'Мощность по требованию': 'Power when you need it',
+  'Настройка профилей учёток, горячих клавиш и тонких опций — тем, кому нужен полный контроль.': 'Account profiles, keyboard shortcuts and fine-grained options for those who want full control.',
+  'Встроеный плеер': 'Built-in player',
+  'проигрывайте аудио и видео внутри мессенджера и даже bytebeat формулы!': 'play audio and video right in the messenger, even bytebeat formulas!',
+  'И с душой': 'Made with heart',
+  'KOutNet разрабатывает малая команда разработчиков в свободное время и ореинтирована на конечного пользователя. если вам приглянулся KOutNet - расскажите о нём и попробуйте сами': 'KOutNet is built by a small team of developers in their spare time, with the end user in mind. If you like KOutNet, tell others about it and try it yourself',
+  'Это ещё не всё!': 'That is not all!',
+  'Руководство пользователя': 'User manual',
+  'KOutNet — главный экран': 'KOutNet main window',
+  'Главный экран': 'Main window',
+  'Настройки': 'Settings',
+  'Мини-режим': 'Mini mode'
+} };</script>
+<script src="/lang.js"></script>
 <!-- /|、
    (˚ˎ 。7
     |、˜\ 。

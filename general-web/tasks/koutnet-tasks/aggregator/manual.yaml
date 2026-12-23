@@ -1,0 +1,174 @@
+- id: manual-breeze
+  title: 'Багфикс: Breeze-иконки тёмные на тёмном фоне'
+  description: >-
+    В тёмной теме часть Breeze-иконок сливается с фоном - тёмное на тёмном. Проблемные места: тулбар и статусбар. Нужно
+    форсировать правильную палитру/префикс иконки для тёмной схемы. Проверить обе темы до/после.
+  status: open
+  difficulty: easy
+  role: developer
+  category: C++/Qt
+  subcategory: UI
+  milestone: Как начать?
+  url: ''
+  labels: []
+- id: manual-irc
+  title: Минимальная IRC-интеграция
+  description: >-
+    Классический первый протокол для новичка. Минимум: подключение к серверу, JOIN канала, отправка/приём текстовых
+    сообщений, базовая обработка ошибок и обрыва связи. Без SASL/DCC/CTCP — только рабочий скелет, детали добьём позже.
+  status: open
+  difficulty: medium
+  role: developer
+  category: C++/Qt
+  subcategory: protocols
+  milestone: Как начать?
+  url: ''
+- id: manual-sounds
+  title: Звуки KOutNet вместо стоковых
+  description: >-
+    Набор коротких, ненавязчивых звуков в едином стиле: входящее сообщение, исходящее, входящий звонок, ошибка. Формат
+    ogg 44.1kHz. Исходники проекта (сессия синтезатора/миди) — тоже в репозиторий. Стоковые звуки выкинуть полностью.
+  status: in_progress
+  difficulty: easy
+  role: artist
+  category: Audio
+  subcategory: sound design
+  milestone: Как начать?
+  url: ''
+  labels: []
+- id: manual-appimage-readme
+  title: Системные требования и запуск AppImage — в документацию
+  description: >-
+    Оформить в README и на сайте: требования (x86_64, ядро 4.0+, FUSE 2, glibc ≥ 2.34, X11/Wayland, OpenGL, D-Bus, 150
+    МБ), рекомендованные дистрибутивы (KDE Neon, Ubuntu 22.04+, Fedora 36+, Debian 12+, openSUSE 15.4+, Arch), запуск
+    (chmod +x, ./KOutNet-x86_64.AppImage), fallback через --appimage-extract, отдельные заметки для GNOME/XFCE/LXDE. Qt,
+    KDE Frameworks и FFmpeg встраивать не нужно — уже внутри.
+  status: open
+  difficulty: easy
+  role: developer
+  category: Docs
+  subcategory: ''
+  milestone: Как начать?
+  url: ''
+- id: manual-landing-mockup
+  title: Макет лендинга koutnet-matrix
+  description: >-
+    Страница на koutnet.pw — голые 200 строк HTML. Перед реализацией нужен макет: структура,
+    типографика, цвета в стиле KOutNet, десктоп + мобильная версия. Инструмент на выбор (Figma/Krita), результат —
+    картинки + схема блоков в issue.
+  status: open
+  difficulty: easy
+  role: designer
+  category: Figma
+  subcategory: landing
+  milestone: Как начать?
+  url: ''
+- id: manual-refactor-nm
+  title: 'Рефакторинг: разнести network manager на логические модули'
+  description: >-
+    Файл network manager разросся до нечитаемых размеров. Разделить на отдельные единицы: подключение, обработка
+    пакетов, события, состояние сессии. Поведение не менять, публичные интерфейсы сохранить. В описании MR — список
+    получившихся файлов и что в каждом лежит.
+  status: open
+  difficulty: medium
+  role: developer
+  category: C++/Qt
+  subcategory: core
+  milestone: ''
+  url: ''
+- id: manual-session-crash
+  title: Починить краш при верификации сессии
+  description: >-
+    Приложение падает при верификации сессии. Нужен минимальный сценарий воспроизведения, стектрейс в issue, фикс с
+    обработкой граничных случаев (повторная верификация, обрыв во время верификации).
+  status: open
+  difficulty: medium
+  role: developer
+  category: C++/Qt
+  subcategory: crypto
+  milestone: ''
+  url: ''
+- id: manual-telegram
+  title: Минимальная Telegram-интеграция
+  description: >-
+    Авторизация и обмен сообщениями. Выбор API обсудить в чате до старта (Bot API как быстрый путь, MTProto как
+    целевой). Минимум: список чатов, отправка/получение текста, индикатор набора. Секреты — в KWallet, не в конфиге.
+  status: open
+  difficulty: hard
+  role: developer
+  category: C++/Qt
+  subcategory: protocols
+  milestone: ''
+  url: ''
+- id: manual-tox
+  title: Минимальная Tox-реализация
+  description: >-
+    Профиль, friend request, текстовые сообщения через toxcore. Свериться с crypto-модулем, чтобы не дублировать
+    шифрование там и там. Bootstrap-ноды — вынести в конфиг, а не хардкод.
+  status: open
+  difficulty: hard
+  role: developer
+  category: C++/Qt
+  subcategory: protocols
+  milestone: ''
+  url: ''
+- id: manual-call-audio
+  title: Вывод звука в звонках
+  description: >-
+    Звонки сейчас без звука. Внедрить вывод через PulseAudio/PipeWire (Qt Multimedia — запасной вариант),
+    mute/громкость, корректное освобождение устройства при завершении звонка. Тест-матрица: PipeWire + PulseAudio,
+    наушники/динамики.
+  status: open
+  difficulty: hard
+  role: developer
+  category: C++/Qt
+  subcategory: multimedia
+  milestone: ''
+  url: ''
+- id: manual-scroll
+  title: Оптимизация прокрутки чатов
+  description: >-
+    На длинной истории прокрутка подлагивает. Внедрить lazy-рендеринг/пул элементов сообщений, убрать лишние
+    пересоздания делегатов. Обязательный замер FPS и памяти до/после в описании MR.
+  status: open
+  difficulty: medium
+  role: developer
+  category: C++/Qt
+  subcategory: performance
+  milestone: ''
+  url: ''
+- id: manual-mascot
+  title: Унифицировать стиль маскота
+  description: >-
+    Маскот в разных местах (сайт, обои, иконки, заглушки) нарисован в разных стилях. Свести к одному референсу: форма,
+    палитра, толщина линий. Результат — исходник + мини-гайд на страницу для будущих артов.
+  status: open
+  difficulty: medium
+  role: artist
+  category: 2D
+  subcategory: mascot
+  milestone: ''
+  url: ''
+- id: manual-muvggxh3
+  title: разработка MVP сайта tasks.koutnet.pw
+  description: MVP сайта с сохранением стиля проекта
+  status: in_progress
+  difficulty: hard
+  role: developer
+  category: dev
+  subcategory: web
+  milestone: ''
+  url: ''
+  labels: []
+- id: manual-mv122cgh
+  title: Создать телеграм бота-предложку
+  description: сделать надо бота-предложку для стриминга чтобы просматривать видео/картинки/сообщения/ссылки
+  status: open
+  difficulty: medium
+  role: developer
+  category: Telegram bot
+  subcategory: ''
+  milestone: ''
+  url: ''
+  labels:
+    - telegram

@@ -1,0 +1,14 @@
+[Unit]
+Description=KOutNet auto-invite bot for new Matrix registrations
+Wants=conduwuit.service
+After=conduwuit.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/koutnet-autoinvite.sh
+Restart=always
+RestartSec=5
+SupplementaryGroups=systemd-journal
+
+[Install]
+WantedBy=multi-user.target

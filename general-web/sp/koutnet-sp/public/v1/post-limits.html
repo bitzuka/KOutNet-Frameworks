@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ограничения постов - SP</title>
+  <script>
+    (function () {
+      try {
+        var d = document.documentElement;
+        function crumb(name) {
+          var m = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
+          return m ? m[1] : '';
+        }
+        var shared = null, n = parseInt(crumb('koutnet_look_n'), 10) || 0;
+        if (n > 0 && n <= 3) {
+          var enc = '';
+          for (var j = 0; j < n; j++) enc += crumb('koutnet_look_' + j);
+          if (enc) { try { shared = JSON.parse(decodeURIComponent(enc)); } catch (_) {} }
+        }
+        var look = {};
+        try { look = JSON.parse(localStorage.getItem('koutnet_sp_look') || '{}'); } catch (_) {}
+        if (shared && shared.look && typeof shared.look === 'object') {
+          for (var sk in shared.look) {
+            if (Object.prototype.hasOwnProperty.call(shared.look, sk)) look[sk] = shared.look[sk];
+          }
+        }
+        var colors = look.colors && typeof look.colors === 'object' ? look.colors : {};
+        function themeForBg(v) {
+          if (typeof v !== 'string') return '';
+          var s = v.trim(), c = null;
+          var m = /^#?([a-f\d]{3}|[a-f\d]{6})$/i.exec(s);
+          if (m) {
+            var h = m[1];
+            if (h.length === 3) h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
+            c = [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+          } else {
+            var r = /^rgba?\(([^)]+)\)$/i.exec(s);
+            if (r) {
+              var p = r[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+              c = [p[0] || 0, p[1] || 0, p[2] || 0];
+            }
+          }
+          return c ? ((0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255 < 0.45 ? 'dark' : 'light') : '';
+        }
+        // A saved manual theme can be stale after palette changes; the actual background wins.
+        var t = themeForBg(colors.bg);
+        if (t !== 'dark' && t !== 'light' && shared) t = shared.theme;
+        if (t !== 'dark' && t !== 'light' && shared) t = shared.derivedTheme;
+        if (t !== 'dark' && t !== 'light') t = localStorage.getItem('koutnet_sp_theme');
+        if (t !== 'dark' && t !== 'light') t = localStorage.getItem('koutnet_sp_look_theme');
+        if (t !== 'dark' && t !== 'light') t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        d.dataset.theme = t;
+        var src = look.wallpaper || (look.wallpaperUrl ? '/api/bg-proxy?url=' + encodeURIComponent(look.wallpaperUrl) : '');
+        if (src) {
+          d.classList.add('has-wallpaper');
+          d.style.setProperty('--sp-bg-image', 'url("' + String(src).replace(/"/g, '%22') + '")');
+        }
+        ['bg', 'fg', 'card', 'border', 'muted', 'accent', 'accent-fg'].forEach(function (k) {
+          if (typeof colors[k] === 'string') d.style.setProperty('--' + k, colors[k]);
+        });
+      } catch (_) { /* браузер запретил localStorage */ }
+    })();
+  </script>
+  <link rel="stylesheet" href="/v1/styles.css?v=postedit11">
+  <script src="/v1/look.js?v=postedit11"></script>
+  <script>KoutnetLook.apply();</script>
+  <style>
+    .help { max-width: 900px; margin: 18px auto 0; display: grid; gap: 14px; }
+    .help h1 { margin-bottom: 6px; }
+    .help h2 { margin: 0 0 8px; font-size: 18px; }
+    .help p { margin: 0 0 10px; }
+    .help ul { margin: 0 0 10px; padding-left: 22px; }
+    .help li { margin-bottom: 6px; }
+    code { background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 1px 4px; font-size: .9em; }
+    .md-blue-note { margin-top: 12px; padding: 10px 12px; border-left: 4px solid #0969da; border-radius: 6px; background: color-mix(in srgb, #0969da 8%, var(--card)); }
+    html[data-theme="dark"] .md-blue-note { border-left-color: #4493f8; background: color-mix(in srgb, #4493f8 12%, var(--card)); }
+  </style>
+</head>
+<body>
+  <div class="wallpaper" aria-hidden="true"></div>
+  <header class="top">
+    <div class="brand"><a href="/v1/" title="SP"><img src="/v1/brand.webp" alt="SP"><img src="/v1/brand2.webp" alt="KOutNet"></a></div>
+    <nav>
+      <a href="/v1/">лента</a>
+      <a href="/v1/profile">профиль</a>
+      <a href="https://koutnet.pw/v1/" data-external>главная</a>
+      <a href="https://tasks.koutnet.pw/v1/" data-external>задачи</a>
+      <a href="/v1/markdown-help-me.html">справка о KON markdown</a>
+      <a href="/v1/post-limits.html" class="active">ограничения постов (?)</a>
+    </nav>
+  </header>
+
+  <main class="help">
+    <section class="panel">
+      <h1>ограничения постов (?)</h1>
+      <p>лимиты текста, вложений и ссылок для постов SP.</p>
+    </section>
+
+    <section class="panel">
+      <h2>текст</h2>
+      <ul>
+        <li>пост: <strong>до 9000 символов</strong>;</li>
+        <li>комментарий к посту: <strong>до 250 символов</strong>;</li>
+        <li>пост можно отправить без текста, если есть хотя бы одно вложение;</li>
+        <li>редактировать можно только свой пост; после каждой правки добавляется <code>[отредактировано!(N раз)]</code>;</li>
+        <li>удалённые при правке файлы стираются с сервера.</li>
+      </ul>
+    </section>
+
+    <section class="panel">
+      <h2>вложения</h2>
+      <ul>
+        <li>до <strong>6 файлов</strong> на пост: кнопка, перетаскивание или вставка из буфера;</li>
+        <li>JPEG/PNG/WebP сжимаются: сторона до 1280 px, цель 240 КБ, предел сервера 300 КБ;</li>
+        <li>GIF - <strong>до 4 МБ</strong>, без пережима;</li>
+        <li>MP4/WebM - <strong>до 10 МБ</strong>, максимум <strong>одно видео</strong>; остальные слоты под картинки.</li>
+      </ul>
+    </section>
+
+    <section class="panel">
+      <h2>markdown и ссылки</h2>
+      <ul>
+        <li>пост поддерживает markdown, опасный код вырезается;</li>
+        <li>внешние ссылки вне списка ведут на предупреждение в той же вкладке и получают метку <code>[i]</code>;</li>
+        <li>без предупреждения открываются только: <code>https://koutnet.pw</code>, <code>https://sp.koutnet.pw</code>, <code>https://app.koutnet.pw</code>, <code>https://tasks.koutnet.pw</code>, <code>https://invent.kde.org/bitzuka/koutnet/</code>, <code>https://github.com/bitzuka/KOutNet-Frameworks</code>.</li>
+      </ul>
+      <div class="md-blue-note">тоесть без всплывающего предупреждения можно перейти только на ресурсы к которым KOutNet имеет прямое отношение</div>
+    </section>
+  </main>
+</body>
+</html>

@@ -558,7 +558,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   };
 
- let currentLang = 'ru';
+ // English by default; Russian only when the device asks for it. A manual
+ // choice from the RU/EN button wins over both and is remembered.
+ const urlLang = new URLSearchParams(location.search).get('lang');
+ const storedLang = localStorage.getItem('koutnet_lang');
+ const deviceLang = ((navigator.languages && navigator.languages[0]) || navigator.language || 'en').toLowerCase();
+ let currentLang = (urlLang === 'ru' || urlLang === 'en') ? urlLang : (storedLang === 'ru' || storedLang === 'en') ? storedLang : (deviceLang.startsWith('ru') ? 'ru' : 'en');
 
 function applyLang(lang) {
   currentLang = lang;
@@ -586,13 +591,19 @@ function applyLang(lang) {
   const langBtn = document.getElementById('langToggle');
   
   langBtn.textContent = lang === 'ru' ? 'RU' : 'EN';
+  langBtn.title = lang === 'ru' ? 'Сменить язык' : 'Change language';
   
 }
 
 document.getElementById('langToggle').addEventListener('click', () => {
   const nextLang = currentLang === 'ru' ? 'en' : 'ru';
+  localStorage.setItem('koutnet_lang', nextLang);
+  const u = new URL(location.href);
+  u.searchParams.set('lang', nextLang);
+  history.replaceState(null, '', u.pathname + u.search + u.hash);
   applyLang(nextLang);
 });
+applyLang(currentLang);
   // Тёмная / Светлая тема
   const themeToggleBtn = document.getElementById('themeToggle');
  function initTheme() {

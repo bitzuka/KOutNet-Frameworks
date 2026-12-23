@@ -259,6 +259,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <a href="https://tasks.koutnet.pw/">задачи</a>
       <a href="https://sp.koutnet.pw/">посты</a>
     </nav>
+    <button type="button" data-lang-toggle style="background:none;border:0;color:var(--muted);font:inherit;font-weight:700;font-size:13.5px;cursor:pointer;padding:8px 6px;border-radius:6px;" title="Сменить язык">RU</button>
     <a class="nav-cta" href="#regChoice" id="regChoiceOpen">Создать аккаунт</a>
   </div>
 </header>
@@ -421,6 +422,33 @@ SPDX-License-Identifier: GPL-3.0-or-later
   dlg.addEventListener('click', function (e) { if (e.target === dlg) hide(dlg); });
 })();
 </script>
+<script>window.KOUTNET_I18N = { en: {
+  'Рассылки - KOutNet': 'Mailing lists - KOutNet',
+  'Что присылать тебе на почту?': 'What should we send to your inbox?',
+  'Отметь интересные темы и подпишись в один клик. Можно выбрать сразу несколько рассылок.': 'Tick the topics you like and subscribe in one click. You can pick several lists at once.',
+  'Новые версии и обновления KOutNet. Только анонсы, без обсуждений.': 'New KOutNet versions and updates. Announcements only, no discussions.',
+  'Обсуждение кода, архитектуры, идей и багрепортов.': 'Discussion of code, architecture, ideas and bug reports.',
+  'Исправления уязвимостей и важные security-предупреждения.': 'Vulnerability fixes and important security advisories.',
+  'Что дальше: роадмап, приоритеты и изменения планов разработки.': 'What is next: roadmap, priorities and changes to development plans.',
+  'Твой email': 'Your email',
+  'Подписаться': 'Subscribe',
+  'Введи email и отметь хотя бы одну рассылку.': 'Enter your email and tick at least one list.',
+  'Как это работает': 'How it works',
+  'Введи email и отметь нужные рассылки.': 'Enter your email and tick the lists you want.',
+  'Нажми "Подписаться".': 'Click "Subscribe".',
+  'Проверь почту и подтверди подписку в письме от Mailman.': 'Check your inbox and confirm the subscription in the email from Mailman.',
+  'Передумал? Отписаться можно в любой момент по ссылке в каждом письме.': 'Changed your mind? You can unsubscribe at any time via the link in every email.',
+  'Отметь хотя бы одну рассылку.': 'Tick at least one mailing list.',
+  'Введи свой email.': 'Enter your email.',
+  'Выбрано: {lists}.': 'Selected: {lists}.',
+  'Отправляю...': 'Sending...',
+  'Подписываю...': 'Subscribing...',
+  'Сервер ответил непонятно.': 'The server sent an unclear response.',
+  'Готово! Проверь почту и подтверди подписку.': 'Done! Check your inbox and confirm your subscription.',
+  'Не получилось. Попробуй позже.': 'Something went wrong. Try again later.',
+  'Нет связи с сервером. Попробуй позже.': 'No connection to the server. Try again later.'
+} };</script>
+<script src="/lang.js"></script>
 <script>
 (function () {
   var boxes = Array.prototype.slice.call(document.querySelectorAll('input[name="mlist"]'));
@@ -437,8 +465,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   function validEmail(v) {
     return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v);
   }
-  function hintText(text, cls) {
-    hint.textContent = text;
+  function hintText(text, cls, params) {
+    hint.textContent = window.KOUTNET_T(text, params);
     hint.className = 'mail-hint' + (cls ? ' ' + cls : '');
   }
   function refreshButton() {
@@ -453,7 +481,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     } else if (!validEmail(addr)) {
       hintText('Введи свой email.');
     } else {
-      hintText('Выбрано: ' + sel.join(', ') + '.');
+      hintText('Выбрано: {lists}.', '', { lists: sel.join(', ') });
     }
   }
   boxes.forEach(function (b) { b.addEventListener('change', render); });
@@ -464,7 +492,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (!sel.length || !validEmail(addr)) return;
     busy = true;
     btn.disabled = true;
-    btn.textContent = 'Отправляю...';
+    btn.textContent = window.KOUTNET_T('Отправляю...');
     hintText('Подписываю...');
     fetch('/api/mail-subscribe', {
       method: 'POST',
@@ -472,11 +500,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
       body: JSON.stringify({ email: addr, lists: sel })
     }).then(function (r) {
       return r.json().catch(function () {
-        return { ok: false, error: 'Сервер ответил непонятно.' };
+        return { ok: false, error: window.KOUTNET_T('Сервер ответил непонятно.') };
       });
     }).then(function (j) {
       busy = false;
-      btn.textContent = 'Подписаться';
+      btn.textContent = window.KOUTNET_T('Подписаться');
       if (j.ok) {
         hintText(j.message || 'Готово! Проверь почту и подтверди подписку.', 'ok');
         boxes.forEach(function (b) { b.checked = false; });
@@ -487,10 +515,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }
     }).catch(function () {
       busy = false;
-      btn.textContent = 'Подписаться';
+      btn.textContent = window.KOUTNET_T('Подписаться');
       hintText('Нет связи с сервером. Попробуй позже.', 'err');
       refreshButton();
     });
+  });
+  document.addEventListener('koutnet:lang', function () {
+    if (busy) return;
+    btn.textContent = window.KOUTNET_T('Подписаться');
+    if (!hint.classList.contains('ok') && !hint.classList.contains('err')) render();
   });
   render();
 })();

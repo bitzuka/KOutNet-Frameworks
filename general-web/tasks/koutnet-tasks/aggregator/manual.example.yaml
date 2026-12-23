@@ -1,0 +1,11 @@
+# Ручные задачи. Раскомментируй и редактируй.
+# - id: manual-1
+#   title: Перевести README на английский
+#   description: Нужен полный перевод README.md
+#   status: open
+#   difficulty: easy
+#   role: developer
+#   category: Docs
+#   subcategory: ""
+#   milestone: "Как начать?"
+#   url: https://gitlab.com/group/project/-/issues/42
