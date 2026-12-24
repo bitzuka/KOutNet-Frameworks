@@ -47,6 +47,42 @@ koutnet.pw, www.koutnet.pw {
                 file_server browse
         }
 
+        # Mail autoconfig (Thunderbird/K-9/FairEmail etc.) and autodiscover
+        # (iOS Mail/Gmail/Outlook). DNS for autoconfig/autodiscover subdomains
+        # must point to this server for subdomain-based discovery; the
+        # koutnet.pw well-known paths work as soon as this is deployed.
+        @autodiscover path /autodiscover/autodiscover.xml /Autodiscover/Autodiscover.xml /AutoDiscover/AutoDiscover.xml /.well-known/autodiscover/autodiscover.xml
+        handle @autodiscover {
+                header Content-Type "application/xml; charset=utf-8"
+                respond `<?xml version="1.0" encoding="utf-8"?>
+<Autodiscover xmlns="http://schemas.microsoft.com/exchange/autodiscover/responseschema/2006">
+  <Response xmlns="http://schemas.microsoft.com/exchange/autodiscover/outlook/responseschema/2006a">
+    <Account>
+      <AccountType>email</AccountType>
+      <Action>settings</Action>
+      <Protocol>
+        <Type>IMAP</Type>
+        <Server>koutnet.pw</Server>
+        <Port>993</Port>
+        <SSL>on</SSL>
+        <SPA>off</SPA>
+        <AuthRequired>on</AuthRequired>
+        <LoginName>bitzuka@koutnet.pw</LoginName>
+      </Protocol>
+      <Protocol>
+        <Type>SMTP</Type>
+        <Server>koutnet.pw</Server>
+        <Port>465</Port>
+        <SSL>on</SSL>
+        <SPA>off</SPA>
+        <AuthRequired>on</AuthRequired>
+        <LoginName>bitzuka@koutnet.pw</LoginName>
+      </Protocol>
+    </Account>
+  </Response>
+</Autodiscover>` 200
+        }
+
         handle {
                 root * /var/www/koutnet
                 @html path / /index.html /404.html /registration.html /koutnet-registration.html /download.html
