@@ -5,6 +5,24 @@ koutnet.pw, www.koutnet.pw {
 
         log
 
+        # Security headers. CSP keeps 'unsafe-inline' for script/style because
+        # index.html has inline <script> blocks and inline styles. No CDN sources.
+        header {
+                Strict-Transport-Security "max-age=31536000; includeSubDomains"
+                X-Content-Type-Options "nosniff"
+                X-Frame-Options "DENY"
+                Referrer-Policy "strict-origin-when-cross-origin"
+                Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+                Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"
+                -Server
+        }
+
+        # Don't serve backup/junk files.
+        @bak path *.bak *.bak-*
+        handle @bak {
+                respond "Not found" 404
+        }
+
         # Just visiting the site lands on the current version; v2 will
         # take over this redirect when it is ready.
         redir / /v1{uri} 302
@@ -99,6 +117,24 @@ koutnet.pw, www.koutnet.pw {
 tasks.koutnet.pw {
 
         log
+
+        # Security headers (same policy as sp.koutnet.pw). Angular build uses
+        # inline <script>/<style>, so 'unsafe-inline' is required.
+        header {
+                Strict-Transport-Security "max-age=31536000; includeSubDomains"
+                X-Content-Type-Options "nosniff"
+                X-Frame-Options "DENY"
+                Referrer-Policy "strict-origin-when-cross-origin"
+                Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+                Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"
+                -Server
+        }
+
+        # Don't serve backup/junk files.
+        @bak path *.bak *.bak-*
+        handle @bak {
+                respond "Not found" 404
+        }
 
         # Just visiting the site lands on the current version; v2 will
         # take over this redirect when it is ready.
